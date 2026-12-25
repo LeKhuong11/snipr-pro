@@ -35,7 +35,7 @@ pub fn redacted(image: &Image, annotations: &[Annotation]) -> Image {
     let mut image = image.clone();
     for a in annotations {
         match a.shape {
-            Shape::Redact(area, Redaction::Mosaic(seed)) => redact::mosaic(&mut image, area, seed),
+            Shape::Redact(area, Redaction::Mosaic) => redact::mosaic(&mut image, area),
             Shape::Redact(area, Redaction::Solid) => redact::solid(&mut image, area, a.color),
             _ => {}
         }
@@ -123,8 +123,7 @@ mod tests {
         bottom: 60,
     };
 
-    /// White, with fine black stripes below `HIDDEN`. `shift` moves the stripes
-    /// without changing their average color.
+    /// White, with fine black stripes below `HIDDEN`, moved sideways by `shift`.
     fn page(shift: i32) -> Rc<Image> {
         let pixels = (0..100 * 80)
             .flat_map(|i| {
@@ -145,7 +144,7 @@ mod tests {
     }
 
     fn annotated(image: Rc<Image>, how: Redaction) -> Document {
-        let mut document = Document::new(image);
+        let mut document = Document::new(image, String::new());
         let shapes = [
             Shape::Highlight(Rect::new(10, 10, 70, 50)),
             Shape::Redact(HIDDEN, how),
@@ -167,7 +166,7 @@ mod tests {
     fn what_was_redacted_does_not_influence_the_exported_file() {
         process::init_com();
         let graphics = Graphics::new().unwrap();
-        for how in [Redaction::Mosaic(77), Redaction::Solid] {
+        for how in [Redaction::Mosaic, Redaction::Solid] {
             let export = |shift| {
                 let document = annotated(page(shift), how);
                 png::encode(&flatten(&graphics, &document).unwrap()).unwrap()
@@ -181,7 +180,7 @@ mod tests {
     fn export_is_cropped_and_shows_the_annotations() {
         process::init_com();
         let graphics = Graphics::new().unwrap();
-        let mut document = Document::new(page(0));
+        let mut document = Document::new(page(0), String::new());
         document.edit(|e| {
             e.crop = Rect::new(0, 0, 30, 15);
             e.annotations.push(Annotation {
@@ -200,7 +199,7 @@ mod tests {
     #[test]
     fn an_image_without_annotations_is_exported_unchanged() {
         process::init_com();
-        let document = Document::new(page(0));
+        let document = Document::new(page(0), String::new());
         let image = flatten(&Graphics::new().unwrap(), &document).unwrap();
         assert_eq!(image, *page(0));
     }

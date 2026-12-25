@@ -3,30 +3,56 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::document::Document;
 use crate::geometry::{Point, Rect};
 use crate::image::Image;
 use crate::platform::d2d::Graphics;
 use crate::platform::desktop::Monitor;
-use crate::platform::tray::Tray;
+use crate::platform::tray::{MenuItem, Tray};
 use crate::platform::window::{self, Event, Kind, Window, WindowRef};
-use crate::platform::{Result, capture, clipboard, desktop, hotkey};
+use crate::platform::{Result, autostart, capture, clipboard, desktop, hotkey, process};
+use crate::recent::Recent;
 use crate::selection::Outcome;
-use crate::ui::editor::{self, Editor};
+use crate::settings;
+use crate::ui::editor::Editor;
 use crate::ui::overlay::{self, Overlay, Snapshot};
-use crate::ui::popup::Popup;
+use crate::ui::pin::Pin;
+use crate::ui::popup::{Next, Popup};
+use crate::ui::shared::{Request, Shared};
 
-const MENU: [&str; 3] = ["Chụp mới\tWin+Shift+S", "Sửa ảnh từ clipboard", "Thoát"];
-const MENU_CAPTURE: usize = 0;
-const MENU_EDIT: usize = 1;
-const MENU_QUIT: usize = 2;
+const MENU_CAPTURE: usize = 1;
+const MENU_EDIT: usize = 2;
+const MENU_AUTOSTART: usize = 3;
+const MENU_PRINT_SCREEN: usize = 4;
+const MENU_QUIT: usize = 5;
+/// The newest recent image; the others follow.
+const MENU_FIRST_RECENT: usize = 100;
 const RUNNING: &str = "Đang chạy nền. Bấm Win+Shift+S để chụp.";
+const PRINT_SCREEN_TAKEN: &str = "Phím PrtScn đang bị app khác dùng.";
+const QUIT_QUESTION: &str = "Có ảnh đã sửa nhưng chưa copy hoặc lưu. Vẫn thoát?";
 
 struct App {
     graphics: Rc<Graphics>,
     tray: Tray,
     popup: RefCell<Option<Popup>>,
     editors: RefCell<Vec<Editor>>,
-    shared: Rc<editor::Shared>,
+    pins: RefCell<Vec<Pin>>,
+    recent: RefCell<Recent>,
+    shared: Rc<Shared>,
+}
+
+impl App {
+    fn new(graphics: Rc<Graphics>, tray: Tray, shared: Rc<Shared>) -> Self {
+        Self {
+            graphics,
+            tray,
+            popup: RefCell::default(),
+            editors: RefCell::default(),
+            pins: RefCell::default(),
+            recent: RefCell::default(),
+            shared,
+        }
+    }
 }
 
 /// Runs until the user quits from the tray.
@@ -42,18 +68,16 @@ pub fn run() -> Result<()> {
     overlay::warm_up(&graphics, window.handle())?;
     let tray = Tray::new(window.handle())?;
     hotkey::take_over_win_shift_s(window.handle())?;
+    let shared = Rc::new(Shared::new(window.handle(), settings::load()));
+    let is_taken =
+        shared.settings().print_screen && hotkey::register_print_screen(window.handle()).is_err();
     // The app has no window, so without a message it looks like nothing started.
-    match hotkey::register_print_screen(window.handle()) {
-        Ok(()) => tray.notify(RUNNING),
-        Err(_) => tray.notify(&format!("{RUNNING} Phím PrtScn đang bị app khác dùng.")),
+    if is_taken {
+        tray.notify(&format!("{RUNNING} {PRINT_SCREEN_TAKEN}"));
+    } else {
+        tray.notify(RUNNING);
     }
-    *app.borrow_mut() = Some(App {
-        graphics,
-        tray,
-        popup: RefCell::default(),
-        editors: RefCell::default(),
-        shared: Rc::new(editor::Shared::new(window.handle())),
-    });
+    *app.borrow_mut() = Some(App::new(graphics, tray, shared));
     window::pump_until(|| false);
     // Removes the tray icon while the window still exists.
     app.borrow_mut().take();
@@ -66,34 +90,116 @@ impl App {
     fn on(&self, window: WindowRef, event: Event) {
         match event {
             Event::CaptureHotkey | Event::TrayClick => self.capture(window),
-            Event::TrayMenu => match self.tray.menu(&MENU) {
-                Ok(Some(MENU_CAPTURE)) => self.capture(window),
-                Ok(Some(MENU_EDIT)) => self.edit_clipboard(window),
-                Ok(Some(MENU_QUIT)) => window::quit(),
-                _ => {}
-            },
+            Event::TrayMenu => self.show_menu(window),
             Event::TaskbarCreated => self.tray.add(),
             Event::LaunchedAgain => self.tray.notify(RUNNING),
             Event::PopupClosed(closed) => {
                 let popup = self.popup.borrow_mut().take_if(|popup| popup.is(closed));
-                if let Some((image, monitor)) = popup.and_then(|popup| popup.edit_request()) {
-                    self.open_editor(Some(image), &monitor);
+                let Some(popup) = popup else { return };
+                match popup.next() {
+                    Some(Next::Edit) => {
+                        let document = self.recent.borrow_mut().take_image(&popup.image);
+                        self.open_editor(document, &popup.monitor);
+                    }
+                    Some(Next::Pin) => self.pin(popup.image.clone(), popup.center),
+                    None => {}
                 }
             }
-            Event::EditorsChanged => {
+            Event::WindowsChanged => {
                 self.editors.borrow_mut().retain(|e| !e.is_closed());
-                for image in self.shared.take_pending() {
-                    self.open_editor_at_cursor(Some(image));
+                self.pins.borrow_mut().retain(|p| !p.is_closed());
+                for request in self.shared.take_requests() {
+                    match request {
+                        Request::Edit(document) => self.open_editor_at_cursor(Some(document)),
+                        Request::Pin(image, center) => self.pin(image, center),
+                        Request::Keep(document) => self.recent.borrow_mut().add(document),
+                    }
                 }
             }
             _ => {}
         }
     }
 
+    fn show_menu(&self, window: WindowRef) {
+        match self.tray.menu(&self.menu_items()) {
+            Ok(Some(MENU_CAPTURE)) => self.capture(window),
+            Ok(Some(MENU_EDIT)) => self.edit_clipboard(window),
+            Ok(Some(MENU_AUTOSTART)) => {
+                if let Err(e) = autostart::set_enabled(!autostart::is_enabled()) {
+                    self.tray
+                        .notify(&format!("Không đổi được cài đặt. {}", e.message()));
+                }
+            }
+            Ok(Some(MENU_PRINT_SCREEN)) => self.toggle_print_screen(window),
+            Ok(Some(MENU_QUIT)) => self.quit(),
+            Ok(Some(id)) if id >= MENU_FIRST_RECENT => {
+                let document = self.recent.borrow_mut().take(id - MENU_FIRST_RECENT);
+                if document.is_some() {
+                    self.open_editor_at_cursor(document);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn menu_items(&self) -> Vec<MenuItem> {
+        let item = |text: &str, id, checked| MenuItem::Action {
+            text: text.into(),
+            id,
+            checked,
+        };
+        let recent = self.recent.borrow().labels();
+        let recent = recent
+            .iter()
+            .enumerate()
+            .map(|(i, label)| item(label, MENU_FIRST_RECENT + i, false))
+            .collect();
+        let print_screen = self.shared.settings().print_screen;
+        vec![
+            item("Chụp mới\tWin+Shift+S", MENU_CAPTURE, false),
+            item("Sửa ảnh từ clipboard", MENU_EDIT, false),
+            MenuItem::Submenu("Ảnh gần đây", recent),
+            MenuItem::Separator,
+            item(
+                "Khởi động cùng Windows",
+                MENU_AUTOSTART,
+                autostart::is_enabled(),
+            ),
+            item("Dùng phím PrtScn", MENU_PRINT_SCREEN, print_screen),
+            MenuItem::Separator,
+            item("Thoát", MENU_QUIT, false),
+        ]
+    }
+
+    fn toggle_print_screen(&self, window: WindowRef) {
+        let wanted = !self.shared.settings().print_screen;
+        if !wanted {
+            hotkey::unregister_print_screen(window);
+        } else if hotkey::register_print_screen(window).is_err() {
+            self.tray.notify(PRINT_SCREEN_TAKEN);
+            return;
+        }
+        self.shared.change_settings(|s| s.print_screen = wanted);
+    }
+
+    fn quit(&self) {
+        let is_unexported = self.recent.borrow().has_unexported_edits()
+            || self
+                .editors
+                .borrow()
+                .iter()
+                .any(Editor::has_unexported_edits);
+        if !is_unexported || process::ask_yes_no(QUIT_QUESTION) {
+            window::quit();
+        }
+    }
+
     /// Opens an empty editor when the clipboard has no image.
     fn edit_clipboard(&self, window: WindowRef) {
         match clipboard::read_image(window) {
-            Ok(image) => self.open_editor_at_cursor(image),
+            Ok(image) => self.open_editor_at_cursor(
+                image.map(|image| Document::new(Rc::new(image), process::clock_time())),
+            ),
             Err(e) => self.tray.notify(&format!(
                 "Không đọc được ảnh trong clipboard. {}",
                 e.message()
@@ -101,22 +207,31 @@ impl App {
         }
     }
 
-    fn open_editor_at_cursor(&self, image: Option<Image>) {
+    fn open_editor_at_cursor(&self, document: Option<Document>) {
         let monitors = desktop::monitors();
         let cursor = window::cursor_position().unwrap_or_default();
         let monitor = monitors.iter().find(|m| m.area.contains(cursor));
         if let Some(monitor) = monitor.or(monitors.first()) {
-            self.open_editor(image.map(Rc::new), monitor);
+            self.open_editor(document, monitor);
         }
     }
 
-    fn open_editor(&self, image: Option<Rc<Image>>, monitor: &Monitor) {
+    fn open_editor(&self, document: Option<Document>, monitor: &Monitor) {
         let (graphics, shared) = (self.graphics.clone(), self.shared.clone());
-        match Editor::open(graphics, shared, image, monitor) {
+        match Editor::open(graphics, shared, document, monitor) {
             Ok(editor) => self.editors.borrow_mut().push(editor),
             Err(e) => self
                 .tray
                 .notify(&format!("Không mở được cửa sổ sửa ảnh. {}", e.message())),
+        }
+    }
+
+    fn pin(&self, image: Rc<Image>, center: Point) {
+        match Pin::open(self.graphics.clone(), self.shared.clone(), image, center) {
+            Ok(pin) => self.pins.borrow_mut().push(pin),
+            Err(e) => self
+                .tray
+                .notify(&format!("Không ghim được ảnh. {}", e.message())),
         }
     }
 
@@ -155,6 +270,9 @@ impl App {
         snapshot: &Snapshot,
     ) -> Result<()> {
         let copied = clipboard::write_capture(window, &image).is_ok();
+        let image = Rc::new(image);
+        let document = Document::new(image.clone(), process::clock_time());
+        self.recent.borrow_mut().add(document);
         let center = Point {
             x: center.x + snapshot.origin.x,
             y: center.y + snapshot.origin.y,
@@ -165,7 +283,14 @@ impl App {
             .find(|m| m.area.contains(center))
             .or(monitors.first());
         if let Some(monitor) = monitor {
-            let popup = Popup::show(self.graphics.clone(), window, image, copied, monitor)?;
+            let popup = Popup::show(
+                self.graphics.clone(),
+                window,
+                image,
+                copied,
+                center,
+                monitor,
+            )?;
             self.popup.replace(Some(popup));
         }
         Ok(())
@@ -190,20 +315,22 @@ pub fn take_snapshot() -> Result<Snapshot> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::platform::process;
 
-    /// Shows a popup; clicking it must open an editor. A second editor and an
-    /// empty one follow, and the test ends when all of them are closed:
+    /// Shows a popup; clicking it must open an editor, and pressing its pin button
+    /// a pin. A second editor and an empty one follow. The test ends when all
+    /// windows are closed, and everything edited must be in the recent list:
     /// `cargo test -- --ignored popup_leads_to_editors`
     #[test]
     #[ignore]
     fn popup_leads_to_editors() {
         const LIMIT: std::time::Duration = std::time::Duration::from_secs(25);
         process::init().unwrap();
-        let image = |width| Image {
-            width,
-            height: 200,
-            pixels: vec![230; width as usize * 200 * 4],
+        let image = |width| {
+            Rc::new(Image {
+                width,
+                height: 200,
+                pixels: vec![230; width as usize * 200 * 4],
+            })
         };
         let app: Rc<RefCell<Option<App>>> = Rc::default();
         let handler_app = app.clone();
@@ -216,14 +343,23 @@ mod tests {
         let graphics = Rc::new(Graphics::new().unwrap());
         let monitor = desktop::monitors()[0];
         let owner = window.handle();
-        let popup = Popup::show(graphics.clone(), owner, image(300), true, &monitor).unwrap();
-        *app.borrow_mut() = Some(App {
-            graphics,
-            tray: Tray::new(owner).unwrap(),
-            popup: RefCell::new(Some(popup)),
-            editors: RefCell::default(),
-            shared: Rc::new(editor::Shared::new(owner)),
-        });
+        let captured = image(300);
+        let center = Point { x: 600, y: 400 };
+        let popup = Popup::show(
+            graphics.clone(),
+            owner,
+            captured.clone(),
+            true,
+            center,
+            &monitor,
+        );
+        let shared = Rc::new(Shared::new(owner, settings::Settings::default()));
+        let new = App::new(graphics, Tray::new(owner).unwrap(), shared);
+        new.popup.replace(Some(popup.unwrap()));
+        new.recent
+            .borrow_mut()
+            .add(Document::new(captured, "09:05".into()));
+        *app.borrow_mut() = Some(new);
         let start = std::time::Instant::now();
         owner.start_timer(LIMIT.as_millis() as u32);
         let wait_for = |count: usize| {
@@ -237,13 +373,24 @@ mod tests {
         wait_for(1);
         if let Some(app) = &*app.borrow() {
             assert!(app.popup.borrow().is_none());
-            app.shared.request_editor(image(500));
+            assert!(app.recent.borrow().labels().is_empty());
+            let document = Document::new(image(500), "09:06".into());
+            app.shared.request(Request::Edit(document));
         }
         wait_for(2);
         if let Some(app) = &*app.borrow() {
             app.open_editor_at_cursor(None);
         }
         wait_for(0);
+        window::pump_until(|| {
+            let app = app.borrow();
+            let pins = app.as_ref().map_or(0, |app| app.pins.borrow().len());
+            pins == 0 || start.elapsed() >= LIMIT
+        });
+        if let Some(app) = &*app.borrow() {
+            assert!(app.pins.borrow().is_empty());
+            assert_eq!(app.recent.borrow().labels().len(), 2);
+        }
         app.borrow_mut().take();
     }
 }

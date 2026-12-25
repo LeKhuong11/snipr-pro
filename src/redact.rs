@@ -1,38 +1,28 @@
 //! Hides part of an image so that it cannot be recovered from the result.
 
-use std::hash::{BuildHasher, Hasher, RandomState};
-
 use crate::geometry::Rect;
 use crate::image::{BYTES_PER_PIXEL, Image};
 
-const BLOCK_SIZE: i32 = 12;
-/// How far a block's channels may differ from the average color.
-const SPREAD: i32 = 36;
+const BLOCK_SIZE: i32 = 10;
+/// Light and dark blocks, as `0xRRGGBB`.
+const MOSAIC_COLORS: [u32; 2] = [0xE4E7EC, 0xC5CAD3];
 
-pub fn new_seed() -> u64 {
-    RandomState::new().build_hasher().finish()
-}
-
-/// Covers `area` with blocks of random color around the area's average color.
-/// No block depends on the pixels below it: ordinary pixelation and blur keep
-/// enough of the original for text to be guessed back.
-pub fn mosaic(image: &mut Image, area: Rect, seed: u64) {
-    let Some(visible) = area.intersect(&image.bounds()) else {
-        return;
-    };
-    let average = average_color(image, visible);
-    let mut random = seed;
+/// Covers `area` with a checkerboard of two fixed colors. Nothing in it comes from
+/// the image: ordinary pixelation and blur keep enough of the original for text to
+/// be guessed back.
+pub fn mosaic(image: &mut Image, area: Rect) {
     // The grid follows `area`, so the pattern stays put when it hangs off the edge.
-    for top in (area.top..area.bottom).step_by(BLOCK_SIZE as usize) {
-        for left in (area.left..area.right).step_by(BLOCK_SIZE as usize) {
-            let bits = next_random(&mut random);
-            let channel = |i: usize| {
-                let noise = (bits >> (i * 16) & 0xFFFF) as i32 % (SPREAD * 2 + 1) - SPREAD;
-                (average[i] + noise).clamp(0, 255) as u8
-            };
+    for (row, top) in (area.top..area.bottom)
+        .step_by(BLOCK_SIZE as usize)
+        .enumerate()
+    {
+        for (column, left) in (area.left..area.right)
+            .step_by(BLOCK_SIZE as usize)
+            .enumerate()
+        {
             let block = Rect::new(left, top, left + BLOCK_SIZE, top + BLOCK_SIZE);
-            if let Some(block) = block.intersect(&visible) {
-                fill(image, block, [channel(0), channel(1), channel(2), 255]);
+            if let Some(block) = block.intersect(&area) {
+                solid(image, block, MOSAIC_COLORS[(row + column) % 2]);
             }
         }
     }
@@ -60,37 +50,12 @@ fn fill(image: &mut Image, area: Rect, bgra: [u8; BYTES_PER_PIXEL]) {
     }
 }
 
-fn average_color(image: &Image, area: Rect) -> [i32; 3] {
-    let mut sums = [0u64; 3];
-    for y in area.top..area.bottom {
-        for pixel in image.pixels[row(image, area, y)]
-            .as_chunks::<BYTES_PER_PIXEL>()
-            .0
-        {
-            for (sum, channel) in sums.iter_mut().zip(pixel) {
-                *sum += u64::from(*channel);
-            }
-        }
-    }
-    let count = area.width() as u64 * area.height() as u64;
-    sums.map(|sum| (sum / count) as i32)
-}
-
-/// SplitMix64.
-fn next_random(state: &mut u64) -> u64 {
-    *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    let mut z = *state;
-    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^ (z >> 31)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::geometry::Point;
 
-    /// Black and white pixels; `flip` swaps them, which keeps the average.
+    /// Black and white pixels; `flip` swaps them.
     fn checkered(flip: bool) -> Image {
         let (width, height) = (60, 40);
         let pixels = (0..width * height)
@@ -108,24 +73,30 @@ mod tests {
     }
 
     #[test]
-    fn different_content_with_the_same_average_looks_the_same() {
+    fn a_mosaic_does_not_depend_on_what_it_covers() {
         let area = Rect::new(0, 0, 60, 40);
         let (mut a, mut b) = (checkered(false), checkered(true));
         assert_ne!(a, b);
-        mosaic(&mut a, area, 42);
-        mosaic(&mut b, area, 42);
+        mosaic(&mut a, area);
+        mosaic(&mut b, area);
         assert_eq!(a, b);
-        mosaic(&mut b, area, 43);
-        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn a_mosaic_alternates_two_colors_from_its_corner() {
+        let mut image = checkered(false);
+        mosaic(&mut image, Rect::new(5, 5, 55, 35));
+        let color = |x, y| image.hex_color(Point { x, y }).unwrap();
+        assert_eq!([color(5, 5), color(14, 14)], ["#E4E7EC", "#E4E7EC"]);
+        assert_eq!([color(15, 5), color(5, 15)], ["#C5CAD3", "#C5CAD3"]);
+        assert_eq!(color(15, 15), "#E4E7EC");
     }
 
     #[test]
     fn every_pixel_inside_changes_and_none_outside() {
         let area = Rect::new(7, 5, 44, 33);
         let original = checkered(false);
-        for hide in [(|i, r| mosaic(i, r, 1)) as fn(&mut Image, Rect), |i, r| {
-            solid(i, r, 0x336699)
-        }] {
+        for hide in [mosaic as fn(&mut Image, Rect), |i, r| solid(i, r, 0x336699)] {
             let mut image = original.clone();
             hide(&mut image, area);
             for (i, (new, old)) in image
@@ -151,7 +122,7 @@ mod tests {
             Rect::new(100, 100, 120, 120),
         ] {
             let mut image = checkered(false);
-            mosaic(&mut image, area, 9);
+            mosaic(&mut image, area);
             solid(&mut image, area, 0);
             assert_eq!(image.pixels.len(), 60 * 40 * 4);
         }

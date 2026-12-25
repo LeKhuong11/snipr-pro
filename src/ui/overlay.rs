@@ -328,10 +328,15 @@ mod tests {
     fn overlay_opens_fast() {
         const RUNS: usize = 20;
         const LIMIT_MS: u128 = 100;
+        const MORE_CAPTURES: usize = 180;
         crate::platform::process::init().unwrap();
         let graphics = Rc::new(Graphics::new().unwrap());
         let hidden = Window::new(Kind::Hidden, Rect::default(), |_, _| {}).unwrap();
         warm_up(&graphics, hidden.handle()).unwrap();
+        // The first overlay loads things that Windows keeps until the process ends.
+        let first = Rc::new(crate::app::take_snapshot().unwrap());
+        drop(Overlay::open(graphics.clone(), first).unwrap());
+        let handles = crate::platform::process::open_handles();
         let mut times: Vec<u128> = (0..RUNS)
             .map(|_| {
                 let start = std::time::Instant::now();
@@ -341,6 +346,12 @@ mod tests {
             })
             .collect();
         println!("times in ms: {times:?}");
+        for _ in 0..MORE_CAPTURES {
+            drop(crate::app::take_snapshot().unwrap());
+        }
+        let handles_after = crate::platform::process::open_handles();
+        println!("handles: {handles} -> {handles_after}");
+        assert!(handles_after <= handles);
         times.sort_unstable();
         assert!(times[RUNS / 2] < LIMIT_MS);
     }

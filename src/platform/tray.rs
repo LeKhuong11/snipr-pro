@@ -12,6 +12,17 @@ const ICON_CORNER: i32 = 7;
 const ACCENT_BGRA: [u8; 4] = [0xED, 0x6F, 0x2F, 255];
 const WHITE_BGRA: [u8; 4] = [255; 4];
 
+pub enum MenuItem {
+    /// `id` is what `Tray::menu` returns; it must not be 0.
+    Action {
+        text: String,
+        id: usize,
+        checked: bool,
+    },
+    Submenu(&'static str, Vec<MenuItem>),
+    Separator,
+}
+
 pub struct Tray {
     window: WindowRef,
     icon: HICON,
@@ -43,24 +54,18 @@ impl Tray {
         let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &data) };
     }
 
-    /// Shows a menu at the cursor and returns the index of the chosen item.
-    pub fn menu(&self, items: &[&str]) -> Result<Option<usize>> {
+    /// Shows a menu at the cursor and returns the id of the chosen item.
+    pub fn menu(&self, items: &[MenuItem]) -> Result<Option<usize>> {
         let at = cursor_position()?;
         // SAFETY: the menu is destroyed on every path after it is created.
         unsafe {
-            let menu = CreatePopupMenu()?;
-            for (i, item) in items.iter().enumerate() {
-                // Id 0 means "nothing chosen", so ids start at 1.
-                let _ = AppendMenuW(menu, MF_STRING, i + 1, &HSTRING::from(*item));
-            }
+            let menu = create_menu(items)?;
             // Without this the menu stays open when the user clicks elsewhere.
             let _ = SetForegroundWindow(self.window.0);
             let flags = TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN;
             let chosen = TrackPopupMenu(menu, flags, at.x, at.y, None, self.window.0, None).0;
             let _ = DestroyMenu(menu);
-            Ok(usize::try_from(chosen)
-                .ok()
-                .and_then(|id| id.checked_sub(1)))
+            Ok(usize::try_from(chosen).ok().filter(|id| *id != 0))
         }
     }
 
@@ -85,6 +90,35 @@ impl Drop for Tray {
             let _ = Shell_NotifyIconW(NIM_DELETE, &data);
             let _ = DestroyIcon(self.icon);
         }
+    }
+}
+
+/// The caller must destroy the menu, which also destroys its submenus.
+fn create_menu(items: &[MenuItem]) -> Result<HMENU> {
+    // SAFETY: every string outlives its call. A submenu belongs to its parent as
+    // soon as it is added.
+    unsafe {
+        let menu = CreatePopupMenu()?;
+        for item in items {
+            let _ = match item {
+                MenuItem::Action { text, id, checked } => {
+                    let state = if *checked { MF_CHECKED } else { MF_UNCHECKED };
+                    AppendMenuW(menu, MF_STRING | state, *id, &HSTRING::from(text))
+                }
+                MenuItem::Submenu(text, items) => {
+                    let state = if items.is_empty() {
+                        MF_GRAYED
+                    } else {
+                        MF_ENABLED
+                    };
+                    let submenu = create_menu(items)?;
+                    let flags = MF_POPUP | state;
+                    AppendMenuW(menu, flags, submenu.0 as usize, &HSTRING::from(*text))
+                }
+                MenuItem::Separator => AppendMenuW(menu, MF_SEPARATOR, 0, None),
+            };
+        }
+        Ok(menu)
     }
 }
 

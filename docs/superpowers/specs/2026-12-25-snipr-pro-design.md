@@ -67,7 +67,7 @@ App chụp màn hình cho Windows, viết bằng Rust, siêu nhẹ, đẹp, mở
 ├───────────────────────────────────────────────────┤
 │                   ảnh vừa chụp                    │
 ├───────────────────────────────────────────────────┤
-│ 1280 × 419  100%  gợi ý     [Ghim] [Lưu] [Copy]   │
+│ 1280 × 419  100%  gợi ý            [Ghim] [Lưu]   │
 └───────────────────────────────────────────────────┘
 ```
 
@@ -77,7 +77,7 @@ App chụp màn hình cho Windows, viết bằng Rust, siêu nhẹ, đẹp, mở
 | Mũi tên, đóng khung **[Bạn]** | Kéo để vẽ, theo màu và độ dày đang chọn |
 | Đường thẳng, elip, bút vẽ tay **[Bạn]** | Như trên; nét vẽ tay được làm mượt |
 | Highlight **[Bạn]** | Kéo để tô một vùng bằng màu trong suốt, chữ bên dưới vẫn rõ |
-| Che **[Bạn]** | Hai kiểu: mosaic ngẫu nhiên (mặc định) và tô đặc. Xem mục 4 |
+| Che **[Bạn]** | Hai kiểu: mosaic (mặc định) và tô đặc. Xem mục 4 |
 | Chữ **[Đề xuất]** | Bấm rồi gõ, phải gõ được tiếng Việt bằng UniKey và EVKey |
 | Số thứ tự **[Đề xuất]** | Mỗi lần bấm đặt số kế tiếp |
 | Cắt ảnh **[Đề xuất]** | Chỉnh lại vùng nếu chọn dư |
@@ -88,7 +88,7 @@ App chụp màn hình cho Windows, viết bằng Rust, siêu nhẹ, đẹp, mở
 - 7 màu có sẵn: đỏ, cam, vàng, xanh lá, xanh dương, đen, trắng. 3 độ dày nét. App nhớ lựa chọn lần trước.
 - `Ctrl` + lăn chuột để zoom.
 - Sửa xong dán được ngay: app tự copy bản đã sửa khi chuyển sang cửa sổ khác hoặc đóng cửa sổ sửa. Không có thay đổi mới thì không đụng vào clipboard. **[Bạn]**
-- `Enter` hoặc `Ctrl+C`: copy bản đã sửa rồi đóng. `Ctrl+S`: lưu PNG qua hộp thoại, có sẵn tên theo ngày giờ. `Esc`: đóng.
+- Không có nút Copy, vì app đã tự copy. **[Bạn]** `Enter` hoặc `Ctrl+C`: copy bản đã sửa rồi đóng. `Ctrl+S`: lưu PNG qua hộp thoại, có sẵn tên theo ngày giờ. `Esc`: đóng.
 - Khi đang gõ chữ, `Enter` xuống dòng, `Esc` kết thúc ô chữ, `Ctrl+C` copy chữ đang chọn.
 - Đóng cửa sổ không hỏi lại, vì ảnh kèm chú thích vẫn mở lại được từ khay (mục 3.5).
 - Mỗi ảnh mở một cửa sổ riêng. Màu sáng/tối theo chế độ hệ thống của Windows, giống popup.
@@ -112,7 +112,7 @@ App chụp màn hình cho Windows, viết bằng Rust, siêu nhẹ, đẹp, mở
 - **Ảnh xuất ra là ảnh phẳng:** copy, lưu, ghim hoặc kéo ra đều gộp ảnh và chú thích thành một ảnh duy nhất. Không kèm lớp riêng, lịch sử undo hay ảnh gốc. Vùng che luôn nằm dưới các chú thích khác.
 - **Che không đoán ngược được [Bạn]:**
   - Tô đặc: một màu, không còn thông tin gì.
-  - Mosaic ngẫu nhiên: màu mỗi ô được trộn ngẫu nhiên từ tông màu chung của cả vùng, không tính từ điểm ảnh nằm ngay dưới ô đó. Mosaic thường và blur không được dùng, vì có công cụ dò lại được chữ bên dưới.
+  - Mosaic: ô caro 10 px với hai màu cố định `#E4E7EC` và `#C5CAD3` **[Bạn]**, không lấy gì từ ảnh bên dưới. Mosaic thường và blur không được dùng, vì có công cụ dò lại được chữ bên dưới.
 - **Lưu file luôn ghi mới hoàn toàn.** Lưu đè lên file cũ không được để sót dữ liệu cũ ở cuối file (lỗi kiểu "aCropalypse" của Snipping Tool năm 2023).
 - **Ảnh gốc copy tự động chưa được che, và có vào lịch sử `Win+V` [Bạn].** Copy bản đã che không xóa ảnh gốc khỏi lịch sử; cần thì xóa tay trong `Win+V`. Riêng đồng bộ clipboard lên cloud thì app chặn với ảnh gốc. **[Đề xuất]**
 - **File tạm:** kéo thả cần một file PNG tạm. App xóa file này khi thoát, và dọn file còn sót ở lần mở sau.
@@ -170,7 +170,7 @@ App chụp màn hình cho Windows, viết bằng Rust, siêu nhẹ, đẹp, mở
   - Undo/redo, dời và xóa chú thích, cắt ảnh, đổi tọa độ.
   - Ràng buộc khi giữ `Shift`.
   - Ảnh xuất ra không còn điểm ảnh gốc ở vùng che.
-  - Hai vùng che có nội dung bên dưới khác nhau nhưng cùng tông màu cho ra mosaic không phân biệt được.
+  - Hai vùng che có nội dung bên dưới khác nhau cho ra mosaic giống hệt nhau.
   - Lưu đè lên một file lớn hơn không để sót dữ liệu cũ.
 - Thử tay:
   - 2 màn hình lệch nhau và khác tỉ lệ phóng.

@@ -29,12 +29,11 @@ Status: done
 - Modify: `src/redact.rs`
 - Steps:
   1. Test trước:
-     - Hai vùng khác nội dung nhưng cùng màu trung bình, cùng seed -> kết quả giống hệt từng byte.
+     - Hai vùng khác nội dung -> kết quả giống hệt từng byte.
      - Mọi điểm ảnh trong vùng đều bị thay; điểm ảnh ngoài vùng giữ nguyên.
      - Vùng tràn mép ảnh không lỗi.
-  2. `mosaic(&mut Image, Rect, seed)`: màu mỗi ô = màu trung bình cả vùng cộng độ lệch ngẫu nhiên từ seed.
+  2. `mosaic(&mut Image, Rect)`: ô caro hai màu cố định, không lấy gì từ ảnh.
   3. `solid(&mut Image, Rect, Color)`.
-  4. Seed sinh một lần khi tạo vùng che, để hoa văn không nhấp nháy khi vẽ lại.
 - Verify: `cargo test redact` -> pass.
 - [x] Done
 
@@ -83,7 +82,7 @@ Status: done
 - Tier: standard | Batch: 7
 - Modify: `src/ui/editor.rs`, `src/platform/png.rs`, `src/platform/clipboard.rs`, `src/app.rs`
 - Steps:
-  1. `Enter`/`Ctrl+C`/nút Copy: `flatten` -> clipboard -> đóng. Copy lỗi thì báo và giữ cửa sổ. `Ctrl+S`: lưu. `Esc`: đóng.
+  1. `Enter`/`Ctrl+C`: `flatten` -> clipboard -> đóng. Copy lỗi thì báo và giữ cửa sổ. `Ctrl+S`: lưu. `Esc`: đóng.
   2. `Ctrl+V` và thả file ảnh: mở ảnh; cửa sổ đang có ảnh thì mở cửa sổ khác. File không đọc được thì báo lỗi rõ.
   3. Cửa sổ trống theo mockup mục 5.
 - Verify: CHECK; thử tay: che số điện thoại, copy, dán vào app chat -> chỉ có ảnh đã che.

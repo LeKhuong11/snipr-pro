@@ -17,19 +17,26 @@ pub struct Edits {
 
 pub struct Document {
     pub image: Rc<Image>,
+    /// When the image was taken, for the user to recognize it.
+    time: String,
     edits: Edits,
     undo: Vec<Edits>,
     redo: Vec<Edits>,
+    /// The edits that were last copied or saved; at first none at all.
+    exported: Edits,
 }
 
 impl Document {
-    pub fn new(image: Rc<Image>) -> Self {
+    pub fn new(image: Rc<Image>, time: String) -> Self {
+        let edits = Edits {
+            annotations: Vec::new(),
+            crop: image.bounds(),
+        };
         Self {
-            edits: Edits {
-                annotations: Vec::new(),
-                crop: image.bounds(),
-            },
+            exported: edits.clone(),
+            edits,
             image,
+            time,
             undo: Vec::new(),
             redo: Vec::new(),
         }
@@ -37,6 +44,24 @@ impl Document {
 
     pub fn edits(&self) -> &Edits {
         &self.edits
+    }
+
+    /// One line for a menu.
+    pub fn label(&self) -> String {
+        let crop = self.crop();
+        let size = format!("{}   {} × {}", self.time, crop.width(), crop.height());
+        match self.annotations().len() {
+            0 => size,
+            count => format!("{size}   {count} chú thích"),
+        }
+    }
+
+    pub fn mark_exported(&mut self) {
+        self.exported = self.edits.clone();
+    }
+
+    pub fn has_unexported_edits(&self) -> bool {
+        self.edits != self.exported
     }
 
     pub fn annotations(&self) -> &[Annotation] {
@@ -106,11 +131,14 @@ mod tests {
     use crate::annotation::Redaction;
 
     fn document() -> Document {
-        Document::new(Rc::new(Image {
-            width: 100,
-            height: 50,
-            pixels: vec![0; 100 * 50 * 4],
-        }))
+        Document::new(
+            Rc::new(Image {
+                width: 100,
+                height: 50,
+                pixels: vec![0; 100 * 50 * 4],
+            }),
+            "09:05".into(),
+        )
     }
 
     fn counter(n: u32) -> Annotation {
@@ -167,6 +195,19 @@ mod tests {
     }
 
     #[test]
+    fn edits_count_as_exported_only_until_the_next_one() {
+        let mut d = document();
+        assert!(!d.has_unexported_edits());
+        d.edit(|e| e.annotations.push(counter(1)));
+        assert!(d.has_unexported_edits());
+        assert_eq!(d.label(), "09:05   100 × 50   1 chú thích");
+        d.mark_exported();
+        assert!(!d.has_unexported_edits());
+        d.undo();
+        assert!(d.has_unexported_edits());
+    }
+
+    #[test]
     fn counting_continues_after_undo() {
         let mut d = document();
         assert_eq!(d.next_number(), 1);
@@ -182,7 +223,7 @@ mod tests {
     #[test]
     fn a_redaction_is_hit_only_where_nothing_else_is() {
         let mut d = document();
-        let mosaic = Shape::Redact(Rect::new(0, 0, 100, 50), Redaction::Mosaic(1));
+        let mosaic = Shape::Redact(Rect::new(0, 0, 100, 50), Redaction::Mosaic);
         d.edit(|e| {
             e.annotations.push(counter(1));
             e.annotations.push(Annotation {

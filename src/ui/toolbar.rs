@@ -160,8 +160,8 @@ pub enum Button {
     Redo,
     Mosaic,
     Solid,
+    Pin,
     Save,
-    Copy,
 }
 
 impl Button {
@@ -175,10 +175,10 @@ impl Button {
             Button::Width(i) => WIDTH_NAMES[i].into(),
             Button::Undo => "Hoàn tác (Ctrl+Z)".into(),
             Button::Redo => "Làm lại (Ctrl+Y)".into(),
-            Button::Mosaic => "Che bằng ô màu ngẫu nhiên".into(),
+            Button::Mosaic => "Che bằng ô caro".into(),
             Button::Solid => "Che bằng một màu".into(),
+            Button::Pin => "Ghim ảnh lên trên mọi cửa sổ".into(),
             Button::Save => "Lưu thành file (Ctrl+S)".into(),
-            Button::Copy => "Copy rồi đóng (Enter)".into(),
         })
     }
 }
@@ -242,7 +242,7 @@ impl Layout {
 
         let y = bottom.top + (bottom.height() - px(ACTION_HEIGHT)) / 2;
         let mut right = width - px(PADDING);
-        for button in [Button::Copy, Button::Save] {
+        for button in [Button::Save, Button::Pin] {
             let area = Rect::new(right - px(ACTION_BUTTON), y, right, y + px(ACTION_HEIGHT));
             buttons.push((button, area));
             right = area.left - px(6);
@@ -304,7 +304,6 @@ impl Layout {
             Button::Width(i) => i == status.width,
             Button::Mosaic => status.solid == Some(false),
             Button::Solid => status.solid == Some(true),
-            Button::Copy => true,
             _ => false,
         };
         let is_hovered = status.hovered == Some(button);
@@ -370,8 +369,8 @@ impl Layout {
             Button::Solid => {
                 self.draw_text_button(canvas, theme, "Tô đặc", area, is_on, is_hovered)
             }
+            Button::Pin => self.draw_text_button(canvas, theme, "Ghim", area, false, is_hovered),
             Button::Save => self.draw_text_button(canvas, theme, "Lưu", area, false, is_hovered),
-            Button::Copy => self.draw_text_button(canvas, theme, "Copy", area, true, is_hovered),
         }
     }
 
@@ -411,7 +410,7 @@ impl Layout {
         let room = Rect::new(
             scaled(PADDING, self.scale),
             self.bottom.top,
-            self.area(Button::Save).left - scaled(PADDING, self.scale),
+            self.area(Button::Pin).left - scaled(PADDING, self.scale),
             self.bottom.bottom,
         );
         let mut x = room.left;

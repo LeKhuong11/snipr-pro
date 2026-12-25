@@ -52,6 +52,11 @@ pub fn register_print_screen(window: WindowRef) -> Result<()> {
     }
 }
 
+pub fn unregister_print_screen(window: WindowRef) {
+    // SAFETY: a plain call; it only fails when the key was not registered.
+    let _ = unsafe { UnregisterHotKey(Some(window.0), PRINT_SCREEN_ID) };
+}
+
 /// Takes over Win+Shift+S for as long as the process runs.
 pub fn take_over_win_shift_s(window: WindowRef) -> Result<()> {
     // SAFETY: a plain registration for a window of this thread.

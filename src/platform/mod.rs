@@ -1,5 +1,6 @@
 //! Everything that talks to Windows. All `unsafe` code lives in this module.
 
+pub mod autostart;
 pub mod capture;
 pub mod clipboard;
 pub mod d2d;

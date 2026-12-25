@@ -27,6 +27,7 @@ const PADDING: i32 = 10;
 const THUMBNAIL_WIDTH: i32 = 128;
 const BUTTON_WIDTH: i32 = 64;
 const BUTTON_HEIGHT: i32 = 28;
+const BUTTON_GAP: i32 = 6;
 const BUTTON_RADIUS: f32 = 3.0;
 const CLOSE_SIZE: i32 = 20;
 const CLOSE_CROSS: i32 = 4;
@@ -41,6 +42,7 @@ const SMALL_FONT: f32 = 12.0;
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Target {
     Save,
+    Pin,
     Close,
     /// Anywhere else on the card: click to edit, swipe right to dismiss, drag any
     /// other way to take the image out.
@@ -55,7 +57,15 @@ struct Layout {
     thumbnail: Rect,
     text_left: i32,
     save: Rect,
+    pin: Rect,
     close: Rect,
+}
+
+/// What the user wants after the popup is gone.
+#[derive(Clone, Copy)]
+pub enum Next {
+    Edit,
+    Pin,
 }
 
 impl Layout {
@@ -71,18 +81,20 @@ impl Layout {
         let (right, bottom) = (card.right - px(PADDING), card.bottom - px(PADDING));
         let thumbnail = Rect::new(left, top, left + px(THUMBNAIL_WIDTH), bottom);
         let text_left = thumbnail.right + px(PADDING);
+        let save = Rect::new(
+            text_left,
+            bottom - px(BUTTON_HEIGHT),
+            text_left + px(BUTTON_WIDTH),
+            bottom,
+        );
         Self {
             scale,
             window: Rect::new(0, 0, card.right + px(MARGIN), card.bottom + px(MARGIN)),
             card,
             thumbnail,
             text_left,
-            save: Rect::new(
-                text_left,
-                bottom - px(BUTTON_HEIGHT),
-                text_left + px(BUTTON_WIDTH),
-                bottom,
-            ),
+            save,
+            pin: save.offset(px(BUTTON_WIDTH + BUTTON_GAP), 0),
             close: Rect::new(right - px(CLOSE_SIZE), top, right, top + px(CLOSE_SIZE)),
         }
     }
@@ -90,6 +102,8 @@ impl Layout {
     fn hit(&self, p: Point) -> Option<Target> {
         if self.save.contains(p) {
             Some(Target::Save)
+        } else if self.pin.contains(p) {
+            Some(Target::Pin)
         } else if self.close.contains(p) {
             Some(Target::Close)
         } else {
@@ -103,8 +117,7 @@ struct State {
     /// The app's main window, told when this popup is done.
     owner: WindowRef,
     image: Rc<Image>,
-    /// Set when the user clicks the card.
-    wants_edit: Rc<Cell<bool>>,
+    next: Rc<Cell<Option<Next>>>,
     title: &'static str,
     layout: Layout,
     theme: &'static Theme,
@@ -120,17 +133,20 @@ struct State {
 
 pub struct Popup {
     window: Window,
-    image: Rc<Image>,
-    wants_edit: Rc<Cell<bool>>,
-    monitor: Monitor,
+    next: Rc<Cell<Option<Next>>>,
+    pub image: Rc<Image>,
+    /// The middle of the captured area on the screen.
+    pub center: Point,
+    pub monitor: Monitor,
 }
 
 impl Popup {
     pub fn show(
         graphics: Rc<Graphics>,
         owner: WindowRef,
-        image: Image,
+        image: Rc<Image>,
         copied: bool,
+        center: Point,
         monitor: &Monitor,
     ) -> Result<Self> {
         let layout = Layout::new(monitor.scale);
@@ -138,13 +154,12 @@ impl Popup {
             monitor.work_area.right - layout.window.right,
             monitor.work_area.bottom - layout.window.bottom,
         );
-        let image = Rc::new(image);
-        let wants_edit = Rc::new(Cell::new(false));
+        let next = Rc::new(Cell::new(None));
         let mut state = State {
             graphics,
             owner,
             image: image.clone(),
-            wants_edit: wants_edit.clone(),
+            next: next.clone(),
             title: if copied {
                 "Đã copy"
             } else {
@@ -166,17 +181,15 @@ impl Popup {
         window.handle().start_timer(VISIBLE_MS);
         Ok(Self {
             window,
+            next,
             image,
-            wants_edit,
+            center,
             monitor: *monitor,
         })
     }
 
-    /// The image to open in an editor and where, if the user asked for that.
-    pub fn edit_request(&self) -> Option<(Rc<Image>, Monitor)> {
-        self.wants_edit
-            .get()
-            .then(|| (self.image.clone(), self.monitor))
+    pub fn next(&self) -> Option<Next> {
+        self.next.get()
     }
 
     pub fn is(&self, window: WindowRef) -> bool {
@@ -215,10 +228,8 @@ impl State {
                     match pressed {
                         Some(Target::Save) => self.save(window),
                         Some(Target::Close) => self.close(window),
-                        Some(Target::Card) => {
-                            self.wants_edit.set(true);
-                            self.close(window);
-                        }
+                        Some(Target::Pin) => self.close_and(window, Next::Pin),
+                        Some(Target::Card) => self.close_and(window, Next::Edit),
                         None => {}
                     }
                 }
@@ -324,6 +335,11 @@ impl State {
         window.redraw();
     }
 
+    fn close_and(&mut self, window: WindowRef, next: Next) {
+        self.next.set(Some(next));
+        self.close(window);
+    }
+
     fn close(&mut self, window: WindowRef) {
         window.stop_timer();
         window.hide();
@@ -379,21 +395,22 @@ impl State {
         };
         canvas.draw_text(&size, below, self.theme.muted)?;
 
-        self.draw_save(canvas)?;
+        self.draw_button(canvas, Target::Save, self.layout.save, "Lưu")?;
+        self.draw_button(canvas, Target::Pin, self.layout.pin, "Ghim")?;
         self.draw_close(canvas)
     }
 
-    fn draw_save(&self, canvas: &Canvas) -> Result<()> {
-        let (area, scale) = (self.layout.save, self.layout.scale);
+    fn draw_button(&self, canvas: &Canvas, target: Target, area: Rect, text: &str) -> Result<()> {
+        let scale = self.layout.scale;
         let radius = BUTTON_RADIUS * scale;
-        let back = if self.hovered == Some(Target::Save) {
+        let back = if self.hovered == Some(target) {
             self.theme.hover
         } else {
             self.theme.surface
         };
         canvas.fill_rounded(area, radius, self.theme.border)?;
         canvas.fill_rounded(area.expand(-1), radius - 1.0, back)?;
-        let text = canvas.text("Lưu", SMALL_FONT * scale)?;
+        let text = canvas.text(text, SMALL_FONT * scale)?;
         let at = Point {
             x: (area.left + area.right - text.width) / 2,
             y: (area.top + area.bottom - text.height) / 2,
@@ -449,7 +466,15 @@ mod tests {
         };
         let monitor = crate::platform::desktop::monitors()[0];
         let graphics = Rc::new(Graphics::new().unwrap());
-        let popup = Popup::show(graphics, owner.handle(), image, true, &monitor).unwrap();
+        let popup = Popup::show(
+            graphics,
+            owner.handle(),
+            Rc::new(image),
+            true,
+            Point::default(),
+            &monitor,
+        )
+        .unwrap();
         // The timer message ends the pump's wait once the time is over.
         owner.handle().start_timer(SHOWN.as_millis() as u32);
         let start = std::time::Instant::now();
@@ -469,10 +494,12 @@ mod tests {
     fn everything_fits_and_responds_at_common_scales() {
         for scale in [1.0, 1.25, 1.5, 2.0] {
             let l = Layout::new(scale);
-            for part in [l.thumbnail, l.save, l.close] {
+            for part in [l.thumbnail, l.save, l.pin, l.close] {
                 assert_eq!(part.intersect(&l.card), Some(part));
             }
             assert_eq!(l.save.intersect(&l.close), None);
+            assert_eq!(l.save.intersect(&l.pin), None);
+            assert_eq!(l.hit(l.pin.center()), Some(Target::Pin));
             assert_eq!(l.hit(l.save.center()), Some(Target::Save));
             assert_eq!(l.hit(l.close.center()), Some(Target::Close));
             assert_eq!(l.hit(l.thumbnail.center()), Some(Target::Card));

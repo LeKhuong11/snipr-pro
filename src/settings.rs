@@ -1,0 +1,112 @@
+//! Choices kept between runs, in a small `key=value` file.
+
+use std::path::PathBuf;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Settings {
+    /// Index of the chosen color and stroke width.
+    pub color: usize,
+    pub width: usize,
+    /// Redact with a solid color instead of a mosaic.
+    pub solid: bool,
+    /// Whether PrtScn starts a capture too.
+    pub print_screen: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            color: 0,
+            width: 1,
+            solid: false,
+            print_screen: true,
+        }
+    }
+}
+
+impl Settings {
+    /// Lines that are missing or damaged keep their default.
+    fn parse(text: &str) -> Self {
+        fn read<T: std::str::FromStr>(target: &mut T, value: &str) {
+            if let Ok(value) = value.parse() {
+                *target = value;
+            }
+        }
+        let mut settings = Self::default();
+        for (key, value) in text.lines().filter_map(|line| line.split_once('=')) {
+            let value = value.trim();
+            match key.trim() {
+                "color" => read(&mut settings.color, value),
+                "width" => read(&mut settings.width, value),
+                "solid" => read(&mut settings.solid, value),
+                "print_screen" => read(&mut settings.print_screen, value),
+                _ => {}
+            }
+        }
+        settings
+    }
+
+    fn to_text(self) -> String {
+        format!(
+            "color={}\nwidth={}\nsolid={}\nprint_screen={}\n",
+            self.color, self.width, self.solid, self.print_screen
+        )
+    }
+}
+
+fn path() -> Option<PathBuf> {
+    let folder = if cfg!(test) {
+        // Tests must not change the user's own settings.
+        std::env::temp_dir().join("snipr-pro-test-settings")
+    } else {
+        PathBuf::from(std::env::var_os("APPDATA")?).join("snipr-pro")
+    };
+    Some(folder.join("settings.ini"))
+}
+
+pub fn load() -> Settings {
+    let text = path().and_then(|path| std::fs::read_to_string(path).ok());
+    text.map_or_else(Settings::default, |text| Settings::parse(&text))
+}
+
+/// Best effort: a choice that cannot be saved still counts until the app quits.
+pub fn save(settings: Settings) {
+    if let Some(path) = path() {
+        if let Some(folder) = path.parent() {
+            let _ = std::fs::create_dir_all(folder);
+        }
+        let _ = std::fs::write(path, settings.to_text());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CHANGED: Settings = Settings {
+        color: 4,
+        width: 2,
+        solid: true,
+        print_screen: false,
+    };
+
+    #[test]
+    fn settings_survive_a_restart() {
+        save(CHANGED);
+        assert_eq!(load(), CHANGED);
+        std::fs::remove_file(path().unwrap()).unwrap();
+        // Missing file.
+        assert_eq!(load(), Settings::default());
+    }
+
+    #[test]
+    fn damaged_lines_keep_their_default() {
+        assert_eq!(Settings::parse("\u{0}garbage\n=\n"), Settings::default());
+        let text = "color=-1\r\nwidth = 2 \r\nsolid=maybe\r\nunknown=1";
+        let expected = Settings {
+            width: 2,
+            ..Settings::default()
+        };
+        assert_eq!(Settings::parse(text), expected);
+    }
+}

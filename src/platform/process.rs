@@ -8,7 +8,9 @@ use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
-use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW};
+use windows::Win32::UI::WindowsAndMessaging::{
+    IDYES, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONWARNING, MB_SETFOREGROUND, MB_YESNO, MessageBoxW,
+};
 use windows::core::{HSTRING, Result, w};
 
 use super::window::WindowRef;
@@ -27,6 +29,19 @@ pub fn init() -> Result<()> {
 pub fn init_com() {
     // SAFETY: a plain call.
     let _ = unsafe { OleInitialize(None) };
+}
+
+/// GDI and USER objects this process holds; grows when something is leaked.
+#[cfg(test)]
+pub fn open_handles() -> u32 {
+    use windows::Win32::System::Threading::{
+        GR_GDIOBJECTS, GR_USEROBJECTS, GetCurrentProcess, GetGuiResources,
+    };
+    // SAFETY: plain queries about this process.
+    unsafe {
+        let process = GetCurrentProcess();
+        GetGuiResources(process, GR_GDIOBJECTS) + GetGuiResources(process, GR_USEROBJECTS)
+    }
 }
 
 /// Returns `false` when another instance already runs.
@@ -60,6 +75,20 @@ pub fn timestamp() -> String {
         "{:04}-{:02}-{:02}_{:02}-{:02}-{:02}",
         t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond
     )
+}
+
+/// Local time as `09:05`.
+pub fn clock_time() -> String {
+    // SAFETY: a plain query.
+    let t = unsafe { GetLocalTime() };
+    format!("{:02}:{:02}", t.wHour, t.wMinute)
+}
+
+pub fn ask_yes_no(question: &str) -> bool {
+    let style = MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND;
+    // SAFETY: both strings outlive the call.
+    let answer = unsafe { MessageBoxW(None, &HSTRING::from(question), w!("Snipr Pro"), style) };
+    answer == IDYES
 }
 
 /// Whether the taskbar and notifications are dark, which the user can set apart

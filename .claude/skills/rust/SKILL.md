@@ -93,8 +93,8 @@ category: stack
 
 - Exported images (copy, save, pin, drag) are flattened: no layers, no undo
   history, no original pixels under a redaction.
-- Redaction is solid fill or randomized mosaic. Block colors must not be
-  computed from the pixels under that block. No plain pixelate, no blur.
+- Redaction is solid fill or a checkerboard of two fixed colors. Colors must not
+  be computed from the covered pixels. No plain pixelate, no blur.
 - Saving always writes a complete new file; overwriting a larger file must not
   leave old bytes at the end.
 - The auto-copied original goes into clipboard history (Win+V) but is excluded

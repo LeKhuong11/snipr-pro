@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::OnceLock;
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::{
     CreateRectRgn, DeleteObject, InvalidateRect, ScreenToClient, UpdateWindow, ValidateRect,
@@ -28,7 +28,7 @@ const WM_LAUNCHED_AGAIN: u32 = WM_APP + 2;
 const WM_POPUP_CLOSED: u32 = WM_APP + 3;
 const HIDDEN_CLASS: PCWSTR = w!("SniprPro.Hidden");
 const EDITOR_CLASS: PCWSTR = w!("SniprPro.Editor");
-const WM_EDITORS_CHANGED: u32 = WM_APP + 4;
+const WM_WINDOWS_CHANGED: u32 = WM_APP + 4;
 const WM_DEACTIVATED: u32 = WM_APP + 5;
 const TIMER_ID: usize = 1;
 const DEFAULT_DPI: f32 = 96.0;
@@ -59,7 +59,7 @@ pub enum Event {
     KeyUp(Key),
     /// One UTF-16 unit of typed text, control characters included.
     Typed(u16),
-    /// Replaces the second `LeftDown` of a double click. Sent only to editors.
+    /// Replaces the second `LeftDown` of a double click. Sent to editors and pins.
     DoubleClick(Point),
     /// Wheel notches; positive means up or left.
     Wheel {
@@ -82,8 +82,8 @@ pub enum Event {
     Timer,
     /// The popup is done and can be destroyed.
     PopupClosed(WindowRef),
-    /// An editor was closed, or one should be opened.
-    EditorsChanged,
+    /// An editor or pin was closed, or one of them has a request.
+    WindowsChanged,
     TrayClick,
     TrayMenu,
     /// Explorer restarted: tray icons must be added again.
@@ -100,6 +100,8 @@ pub enum Kind {
     Popup,
     /// A normal window with a title bar that accepts dropped files.
     Editor,
+    /// Borderless and topmost, with adjustable opacity.
+    Pin,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -183,9 +185,9 @@ impl WindowRef {
         self.focus();
     }
 
-    pub fn post_editors_changed(self) {
+    pub fn post_windows_changed(self) {
         // SAFETY: a stale handle only makes the call fail.
-        let _ = unsafe { PostMessageW(Some(self.0), WM_EDITORS_CHANGED, WPARAM(0), LPARAM(0)) };
+        let _ = unsafe { PostMessageW(Some(self.0), WM_WINDOWS_CHANGED, WPARAM(0), LPARAM(0)) };
     }
 
     /// Size inside the window frame.
@@ -194,6 +196,27 @@ impl WindowRef {
         // SAFETY: `area` is a valid out pointer.
         let _ = unsafe { GetClientRect(self.0, &mut area) };
         (area.right, area.bottom)
+    }
+
+    /// Position on the screen, frame included.
+    pub fn area(self) -> Rect {
+        let mut area = RECT::default();
+        // SAFETY: `area` is a valid out pointer.
+        let _ = unsafe { GetWindowRect(self.0, &mut area) };
+        area.into()
+    }
+
+    pub fn set_area(self, r: Rect) {
+        let flags = SWP_NOZORDER | SWP_NOACTIVATE;
+        // SAFETY: a stale handle only makes the call fail.
+        let _ = unsafe { SetWindowPos(self.0, None, r.left, r.top, r.width(), r.height(), flags) };
+    }
+
+    /// From 0.0 to 1.0. Only for `Kind::Pin`, which stays invisible without it.
+    pub fn set_opacity(self, opacity: f32) {
+        let alpha = (opacity * 255.0).round() as u8;
+        // SAFETY: a stale handle only makes the call fail.
+        let _ = unsafe { SetLayeredWindowAttributes(self.0, COLORREF(0), alpha, LWA_ALPHA) };
     }
 
     /// 1.0 at 100% display scaling.
@@ -257,6 +280,12 @@ impl Window {
                 WS_OVERLAPPEDWINDOW,
                 WS_EX_ACCEPTFILES,
             ),
+            Kind::Pin => (
+                w!("SniprPro.Pin"),
+                IDC_SIZEALL,
+                WS_POPUP,
+                WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED,
+            ),
         };
         let shared = Rc::new(Shared {
             handler: RefCell::new(Box::new(handler)),
@@ -269,6 +298,11 @@ impl Window {
             // Registering an existing class fails, which is fine: it is identical.
             if kind != Kind::Editor {
                 RegisterClassW(&WNDCLASSW {
+                    style: if kind == Kind::Pin {
+                        CS_DBLCLKS
+                    } else {
+                        WNDCLASS_STYLES(0)
+                    },
                     lpfnWndProc: Some(window_proc),
                     hInstance: instance,
                     hCursor: LoadCursorW(None, cursor)?,
@@ -488,7 +522,7 @@ fn to_event(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Even
         WM_DROPFILES => Some(Event::Dropped(Dropped(HDROP(wparam.0 as _)))),
         WM_DEACTIVATED => Some(Event::Deactivated),
         WM_CLOSE => Some(Event::Close),
-        WM_EDITORS_CHANGED => Some(Event::EditorsChanged),
+        WM_WINDOWS_CHANGED => Some(Event::WindowsChanged),
         WM_PAINT => Some(Event::Paint),
         WM_MOUSEMOVE => Some(Event::MouseMove(point_from(lparam))),
         WM_LBUTTONDOWN => Some(Event::LeftDown(point_from(lparam))),
@@ -532,7 +566,8 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
                 // such as the capture overlay.
                 let _ = PostMessageW(Some(hwnd), WM_DEACTIVATED, WPARAM(0), LPARAM(0));
             }
-            WM_DPICHANGED => {
+            // Only framed windows resize; a pin keeps its pixels on every monitor.
+            WM_DPICHANGED if GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 & WS_THICKFRAME.0 != 0 => {
                 // Windows suggests where the window should be at the new scaling.
                 let r = Rect::from(*(lparam.0 as *const RECT));
                 let flags = SWP_NOZORDER | SWP_NOACTIVATE;

@@ -30,8 +30,7 @@ pub enum Shape {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Redaction {
-    /// Random blocks; the seed is fixed so the pattern does not flicker.
-    Mosaic(u64),
+    Mosaic,
     Solid,
 }
 
@@ -335,7 +334,7 @@ mod tests {
             Shape::Rect(BOX),
             Shape::Ellipse(BOX),
             Shape::Highlight(BOX),
-            Shape::Redact(BOX, Redaction::Mosaic(7)),
+            Shape::Redact(BOX, Redaction::Mosaic),
             Shape::Text(BOX, "a".into()),
             Shape::Counter(p(50, 50), 1),
         ]

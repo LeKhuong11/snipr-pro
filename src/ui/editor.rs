@@ -1,12 +1,14 @@
 //! The window for annotating an image.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::rc::Rc;
 
+use super::shared::{Request, Shared};
 use super::toolbar::{self, Button, COLORS, Layout, Status, Tool, WIDTHS};
 use super::{render, scaled, theme};
 use crate::annotation::{self, Annotation, Redaction, Shape};
 use crate::document::{Document, Edits};
+use crate::export;
 use crate::geometry::{Point, Rect};
 use crate::image::Image;
 use crate::platform::d2d::{Canvas, Color, Frame, Graphics, Text, Texture};
@@ -15,7 +17,6 @@ use crate::platform::window::{self, Cursor, Event, Key, Kind, Window, WindowRef}
 use crate::platform::{Result, clipboard, decode, process};
 use crate::text_edit::TextEdit;
 use crate::view::View;
-use crate::{export, redact};
 
 // Sizes at 100% scaling.
 const MIN_HEIGHT: i32 = 320;
@@ -35,69 +36,28 @@ const DIM: Color = Color::new(0x000000, 0.5);
 const WHITE: Color = Color::new(0xFFFFFF, 1.0);
 const SELECTION_ALPHA: f32 = 0.35;
 
-/// The choices for the next annotation.
-#[derive(Clone, Copy)]
-struct Style {
-    /// Index into `COLORS`.
-    color: usize,
-    /// Index into `WIDTHS`.
-    width: usize,
-    solid: bool,
-}
-
-/// What all editors have in common.
-pub struct Shared {
-    /// The app's main window, told when `pending` or an editor's state changes.
-    owner: WindowRef,
-    /// Images that need an editor of their own.
-    pending: RefCell<Vec<Image>>,
-    /// Remembered from one editor to the next.
-    style: Cell<Style>,
-}
-
-impl Shared {
-    pub fn new(owner: WindowRef) -> Self {
-        Self {
-            owner,
-            pending: RefCell::default(),
-            style: Cell::new(Style {
-                color: 0,
-                width: 1,
-                solid: false,
-            }),
-        }
-    }
-
-    /// Asks the app to open another editor for `image`.
-    pub fn request_editor(&self, image: Image) {
-        self.pending.borrow_mut().push(image);
-        self.owner.post_editors_changed();
-    }
-
-    pub fn take_pending(&self) -> Vec<Image> {
-        self.pending.take()
-    }
-}
-
 pub struct Editor {
     _window: Window,
     closed: Rc<Cell<bool>>,
+    unexported: Rc<Cell<bool>>,
 }
 
 impl Editor {
-    /// Without an image, the window waits for one to be pasted or dropped.
+    /// Without a document, the window waits for one to be pasted or dropped.
     pub fn open(
         graphics: Rc<Graphics>,
         shared: Rc<Shared>,
-        image: Option<Rc<Image>>,
+        document: Option<Document>,
         monitor: &Monitor,
     ) -> Result<Self> {
-        let area = first_area(image.as_deref(), monitor);
+        let area = first_area(document.as_ref().map(Document::crop), monitor);
         let closed = Rc::new(Cell::new(false));
+        let unexported = Rc::new(Cell::new(false));
         let mut state = State {
             graphics,
             shared,
             closed: closed.clone(),
+            unexported: unexported.clone(),
             document: None,
             copied: None,
             size: (0, 0),
@@ -117,8 +77,8 @@ impl Editor {
             hovered: None,
             mouse_inside: false,
         };
-        if let Some(image) = image {
-            state.show(image);
+        if let Some(document) = document {
+            state.show(document);
         }
         let window = Window::new(Kind::Editor, area, move |window, event| {
             state.on(window, event);
@@ -129,7 +89,12 @@ impl Editor {
         Ok(Self {
             _window: window,
             closed,
+            unexported,
         })
+    }
+
+    pub fn has_unexported_edits(&self) -> bool {
+        self.unexported.get()
     }
 
     pub fn is_closed(&self) -> bool {
@@ -138,9 +103,9 @@ impl Editor {
 }
 
 /// Large enough for the image at full size if the monitor allows it.
-fn first_area(image: Option<&Image>, monitor: &Monitor) -> Rect {
+fn first_area(image: Option<Rect>, monitor: &Monitor) -> Rect {
     let px = |size| scaled(size, monitor.scale);
-    let (width, height) = image.map_or((0, 0), |i| (i.width, i.height));
+    let (width, height) = image.map_or((0, 0), |i| (i.width(), i.height()));
     let bars = toolbar::TOP_HEIGHT + toolbar::BOTTOM_HEIGHT;
     let wanted = Rect::new(
         0,
@@ -197,6 +162,7 @@ struct State {
     graphics: Rc<Graphics>,
     shared: Rc<Shared>,
     closed: Rc<Cell<bool>>,
+    unexported: Rc<Cell<bool>>,
     document: Option<Document>,
     /// The edits that were last copied; at first the untouched image.
     copied: Option<Edits>,
@@ -260,6 +226,9 @@ impl State {
         if let Err(e) = handled {
             process::show_error(Some(window), &format!("Có lỗi.\n{}", e.message()));
         }
+        let document = self.document.as_ref();
+        self.unexported
+            .set(document.is_some_and(Document::has_unexported_edits));
         if event != Event::Paint {
             window.redraw();
         }
@@ -289,7 +258,10 @@ impl State {
     fn close(&mut self, window: WindowRef) {
         window.hide();
         self.closed.set(true);
-        self.shared.owner.post_editors_changed();
+        match self.document.take() {
+            Some(document) => self.shared.request(Request::Keep(document)),
+            None => self.shared.notify(),
+        }
     }
 
     fn layout(&self) -> Layout {
@@ -367,21 +339,15 @@ impl State {
     }
 
     fn color(&self) -> u32 {
-        COLORS[self.shared.style.get().color]
+        COLORS[self.shared.settings().color]
     }
 
     fn width(&self) -> i32 {
-        scaled(WIDTHS[self.shared.style.get().width], self.scale)
-    }
-
-    fn style(&self, change: impl FnOnce(&mut Style)) {
-        let mut style = self.shared.style.get();
-        change(&mut style);
-        self.shared.style.set(style);
+        scaled(WIDTHS[self.shared.settings().width], self.scale)
     }
 
     fn set_color(&mut self, index: usize) {
-        self.style(|s| s.color = index);
+        self.shared.change_settings(|s| s.color = index);
         let color = COLORS[index];
         if let Some(typing) = &mut self.typing {
             typing.color = color;
@@ -389,8 +355,8 @@ impl State {
         if let Some(selected) = self.selected {
             self.edit(|all| {
                 let a = &mut all[selected];
-                // A mosaic takes its color from the image.
-                if !matches!(a.shape, Shape::Redact(_, Redaction::Mosaic(_))) {
+                // A mosaic always has the same colors.
+                if !matches!(a.shape, Shape::Redact(_, Redaction::Mosaic)) {
                     a.color = color;
                 }
             });
@@ -398,7 +364,7 @@ impl State {
     }
 
     fn set_width(&mut self, index: usize) -> Result<()> {
-        self.style(|s| s.width = index);
+        self.shared.change_settings(|s| s.width = index);
         let width = self.width();
         if let Some(typing) = &mut self.typing {
             typing.width = width;
@@ -425,12 +391,12 @@ impl State {
     fn solid(&self) -> Option<bool> {
         match self.selected_annotation().map(|a| &a.shape) {
             Some(Shape::Redact(_, how)) => Some(*how == Redaction::Solid),
-            _ => (self.tool == Tool::Redact).then_some(self.shared.style.get().solid),
+            _ => (self.tool == Tool::Redact).then_some(self.shared.settings().solid),
         }
     }
 
     fn set_solid(&mut self, solid: bool) {
-        self.style(|s| s.solid = solid);
+        self.shared.change_settings(|s| s.solid = solid);
         let how = self.new_redaction();
         if self.solid() == Some(solid) {
             return;
@@ -445,10 +411,10 @@ impl State {
     }
 
     fn new_redaction(&self) -> Redaction {
-        if self.shared.style.get().solid {
+        if self.shared.settings().solid {
             Redaction::Solid
         } else {
-            Redaction::Mosaic(redact::new_seed())
+            Redaction::Mosaic
         }
     }
 
@@ -631,14 +597,13 @@ impl State {
             Button::Redo => self.undo_or_redo(Document::redo),
             Button::Mosaic => self.set_solid(false),
             Button::Solid => self.set_solid(true),
+            Button::Pin => return self.pin(window),
             Button::Save => return self.save(window),
-            Button::Copy => return self.copy(window),
         }
         Ok(())
     }
 
-    fn show(&mut self, image: Rc<Image>) {
-        let document = Document::new(image);
+    fn show(&mut self, document: Document) {
         self.copied = Some(document.edits().clone());
         self.document = Some(document);
         self.is_fitted = true;
@@ -676,13 +641,36 @@ impl State {
         };
         // Also when copying fails: the user is told once, and can still close.
         self.copied = Some(document.edits().clone());
-        clipboard::write_edited(window, &render::flatten(&self.graphics, document)?)
+        clipboard::write_edited(window, &render::flatten(&self.graphics, document)?)?;
+        self.mark_exported();
+        Ok(())
+    }
+
+    fn mark_exported(&mut self) {
+        if let Some(document) = &mut self.document {
+            document.mark_exported();
+        }
+    }
+
+    /// Pins the finished image where this window is, and closes the window.
+    fn pin(&mut self, window: WindowRef) -> Result<()> {
+        self.copy_changes(window)?;
+        if let Some(document) = &self.document {
+            let image = Rc::new(render::flatten(&self.graphics, document)?);
+            let center = window.area().center();
+            self.shared.request(Request::Pin(image, center));
+            self.close(window);
+        }
+        Ok(())
     }
 
     fn save(&mut self, window: WindowRef) -> Result<()> {
         self.finish_typing()?;
         if let Some(document) = &self.document {
-            export::save_as(Some(window), &render::flatten(&self.graphics, document)?)?;
+            let image = render::flatten(&self.graphics, document)?;
+            if export::save_as(Some(window), &image)? {
+                self.mark_exported();
+            }
         }
         Ok(())
     }
@@ -697,11 +685,15 @@ impl State {
     /// Shows a new image here if the window is still empty, else in a new window.
     fn receive(&mut self, failure: &str, window: WindowRef, image: Result<Image>) {
         match image {
-            Ok(image) if self.document.is_none() => {
-                self.show(Rc::new(image));
-                self.place_image();
+            Ok(image) => {
+                let document = Document::new(Rc::new(image), process::clock_time());
+                if self.document.is_none() {
+                    self.show(document);
+                    self.place_image();
+                } else {
+                    self.shared.request(Request::Edit(document));
+                }
             }
-            Ok(image) => self.shared.request_editor(image),
             Err(e) => {
                 process::show_error(Some(window), &format!("{failure}\n{}", e.message()));
             }
@@ -1023,7 +1015,7 @@ impl State {
         };
         let zoom = (self.view.zoom * 100.0).round();
         let shown = self.selected_annotation();
-        let style = self.shared.style.get();
+        let style = self.shared.settings();
         let status = Status {
             tool: self.tool,
             color: shown
@@ -1159,14 +1151,7 @@ mod tests {
             work_area: Rect::new(1920, -10, 3840, 1030),
             scale: 1.0,
         };
-        let area = |width, height| {
-            let image = Image {
-                width,
-                height,
-                pixels: Vec::new(),
-            };
-            first_area(Some(&image), &monitor)
-        };
+        let area = |width, height| first_area(Some(Rect::new(0, 0, width, height)), &monitor);
         for (width, height) in [(5, 5), (1200, 600), (3840, 1080)] {
             let r = area(width, height);
             assert_eq!(r.intersect(&monitor.work_area), Some(r));
@@ -1197,10 +1182,11 @@ mod tests {
                 })
                 .collect(),
         };
-        let shared = Rc::new(Shared::new(owner.handle()));
+        let document = Document::new(Rc::new(image), String::new());
+        let shared = Rc::new(Shared::new(owner.handle(), Default::default()));
         let graphics = Rc::new(Graphics::new().unwrap());
         let monitor = crate::platform::desktop::monitors()[0];
-        let editor = Editor::open(graphics, shared, Some(Rc::new(image)), &monitor).unwrap();
+        let editor = Editor::open(graphics, shared, Some(document), &monitor).unwrap();
         owner.handle().start_timer(SHOWN.as_millis() as u32);
         let start = std::time::Instant::now();
         window::pump_until(|| editor.is_closed() || start.elapsed() >= SHOWN);

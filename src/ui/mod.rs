@@ -3,8 +3,10 @@
 pub mod editor;
 mod icons;
 pub mod overlay;
+pub mod pin;
 pub mod popup;
 mod render;
+pub mod shared;
 mod theme;
 mod toolbar;
 
