@@ -1,6 +1,6 @@
 //! Process-wide setup.
 
-use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
+use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE};
 use windows::Win32::System::Ole::OleInitialize;
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::Win32::System::SystemInformation::GetLocalTime;
@@ -8,8 +8,10 @@ use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
+use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     IDYES, MB_DEFBUTTON2, MB_ICONERROR, MB_ICONWARNING, MB_SETFOREGROUND, MB_YESNO, MessageBoxW,
+    SW_SHOWNORMAL,
 };
 use windows::core::{HSTRING, Result, w};
 
@@ -44,14 +46,43 @@ pub fn open_handles() -> u32 {
     }
 }
 
-/// Returns `false` when another instance already runs.
-pub fn claim_single_instance() -> Result<bool> {
-    // SAFETY: the name is a valid literal. The handle is left open on purpose:
-    // the mutex must live as long as the process.
-    unsafe {
-        CreateMutexW(None, false, w!("Local\\SniprPro.SingleInstance"))?;
-        Ok(GetLastError() != ERROR_ALREADY_EXISTS)
+/// Keeps other instances from running until it is dropped.
+pub struct SingleInstance(HANDLE);
+
+impl SingleInstance {
+    /// Returns `None` when another instance already runs.
+    pub fn claim() -> Result<Option<Self>> {
+        // SAFETY: the name is a valid literal, and the error is read right after.
+        unsafe {
+            let instance = Self(CreateMutexW(
+                None,
+                false,
+                w!("Local\\SniprPro.SingleInstance"),
+            )?);
+            Ok((GetLastError() != ERROR_ALREADY_EXISTS).then_some(instance))
+        }
     }
+}
+
+impl Drop for SingleInstance {
+    fn drop(&mut self) {
+        // SAFETY: this type owns the handle and closes it once.
+        let _ = unsafe { CloseHandle(self.0) };
+    }
+}
+
+pub fn open_url(url: &str) {
+    // SAFETY: the strings outlive the call.
+    unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            &HSTRING::from(url),
+            None,
+            None,
+            SW_SHOWNORMAL,
+        )
+    };
 }
 
 /// With an `owner`, that window does not react until the message is closed.

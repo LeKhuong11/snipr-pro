@@ -11,8 +11,8 @@ pub struct Settings {
     pub solid: bool,
     /// Whether PrtScn starts a capture too.
     pub print_screen: bool,
-    /// Whether newer versions are installed in the background.
-    pub auto_update: bool,
+    /// Whether to tell the user about newer versions.
+    pub check_updates: bool,
 }
 
 impl Default for Settings {
@@ -22,7 +22,7 @@ impl Default for Settings {
             width: 1,
             solid: false,
             print_screen: true,
-            auto_update: true,
+            check_updates: true,
         }
     }
 }
@@ -43,7 +43,7 @@ impl Settings {
                 "width" => read(&mut settings.width, value),
                 "solid" => read(&mut settings.solid, value),
                 "print_screen" => read(&mut settings.print_screen, value),
-                "auto_update" => read(&mut settings.auto_update, value),
+                "check_updates" => read(&mut settings.check_updates, value),
                 _ => {}
             }
         }
@@ -52,8 +52,8 @@ impl Settings {
 
     fn to_text(self) -> String {
         format!(
-            "color={}\nwidth={}\nsolid={}\nprint_screen={}\nauto_update={}\n",
-            self.color, self.width, self.solid, self.print_screen, self.auto_update
+            "color={}\nwidth={}\nsolid={}\nprint_screen={}\ncheck_updates={}\n",
+            self.color, self.width, self.solid, self.print_screen, self.check_updates
         )
     }
 }
@@ -92,7 +92,7 @@ mod tests {
         width: 2,
         solid: true,
         print_screen: false,
-        auto_update: false,
+        check_updates: false,
     };
 
     #[test]

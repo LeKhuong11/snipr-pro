@@ -13,7 +13,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
-use windows::Win32::UI::Shell::HDROP;
+use windows::Win32::UI::Shell::{HDROP, NIN_BALLOONUSERCLICK};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, PCWSTR, Result, w};
 
@@ -30,6 +30,7 @@ const HIDDEN_CLASS: PCWSTR = w!("SniprPro.Hidden");
 const EDITOR_CLASS: PCWSTR = w!("SniprPro.Editor");
 const WM_WINDOWS_CHANGED: u32 = WM_APP + 4;
 const WM_DEACTIVATED: u32 = WM_APP + 5;
+const WM_UPDATE_CHANGED: u32 = WM_APP + 6;
 const TIMER_ID: usize = 1;
 const DEFAULT_DPI: f32 = 96.0;
 
@@ -86,6 +87,10 @@ pub enum Event {
     WindowsChanged,
     TrayClick,
     TrayMenu,
+    /// The user clicked a message from the tray icon.
+    TrayMessageClick,
+    /// The updater has a new state.
+    UpdateChanged,
     /// Explorer restarted: tray icons must be added again.
     TaskbarCreated,
 }
@@ -117,11 +122,27 @@ struct Shared {
     min_size: Cell<(i32, i32)>,
 }
 
+/// Sends `Event::UpdateChanged` to a window from any thread.
+#[derive(Clone, Copy)]
+pub struct UpdateSender(isize);
+
+impl UpdateSender {
+    pub fn send(self) {
+        let window = HWND(self.0 as _);
+        // SAFETY: a stale handle only makes the call fail.
+        let _ = unsafe { PostMessageW(Some(window), WM_UPDATE_CHANGED, WPARAM(0), LPARAM(0)) };
+    }
+}
+
 /// A borrowed window handle, passed to event handlers.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WindowRef(pub(super) HWND);
 
 impl WindowRef {
+    pub fn update_sender(self) -> UpdateSender {
+        UpdateSender(self.0.0 as isize)
+    }
+
     pub fn redraw(self) {
         // SAFETY: a stale handle only makes the call fail.
         let _ = unsafe { InvalidateRect(Some(self.0), None, false) };
@@ -523,6 +544,7 @@ fn to_event(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Even
         WM_DEACTIVATED => Some(Event::Deactivated),
         WM_CLOSE => Some(Event::Close),
         WM_WINDOWS_CHANGED => Some(Event::WindowsChanged),
+        WM_UPDATE_CHANGED => Some(Event::UpdateChanged),
         WM_PAINT => Some(Event::Paint),
         WM_MOUSEMOVE => Some(Event::MouseMove(point_from(lparam))),
         WM_LBUTTONDOWN => Some(Event::LeftDown(point_from(lparam))),
@@ -538,6 +560,7 @@ fn to_event(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Even
         WM_TRAY => match lparam.0 as u32 {
             WM_LBUTTONUP => Some(Event::TrayClick),
             WM_RBUTTONUP => Some(Event::TrayMenu),
+            NIN_BALLOONUSERCLICK => Some(Event::TrayMessageClick),
             _ => None,
         },
         m if m == taskbar_created_message() => Some(Event::TaskbarCreated),

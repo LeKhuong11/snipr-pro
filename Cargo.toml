@@ -2,6 +2,7 @@
 name = "snipr-pro"
 version = "1.1.0"
 edition = "2024"
+license = "MIT"
 
 [dependencies]
 windows-numerics = "0.101.0"

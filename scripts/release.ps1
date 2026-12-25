@@ -1,6 +1,7 @@
 # Builds the exe and signs update.txt, which installed copies check for updates.
-# Usage: raise the version in Cargo.toml, run this script, then publish a GitHub
-# release tagged v<version> with both files from target\release attached.
+# Usage: raise the version in Cargo.toml, describe it in CHANGELOG.md, run this
+# script, then publish a GitHub release tagged v<version> with both files from
+# target\release attached.
 param([switch]$NewKey)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -21,9 +22,10 @@ function New-Manifest([string]$version, [byte[]]$exe) {
 if ($NewKey) {
     # Copies already installed only trust the old key, so it must never be replaced.
     if (Test-Path $keyFile) { throw "$keyFile already exists." }
+    # NullString: PowerShell turns $null into '', which would store the key in Windows.
     $options = New-Object Security.Cryptography.CngKeyCreationParameters
     $options.ExportPolicy = 'AllowPlaintextExport'
-    $key = [Security.Cryptography.CngKey]::Create([Security.Cryptography.CngAlgorithm]::ECDsaP256, $null, $options)
+    $key = [Security.Cryptography.CngKey]::Create([Security.Cryptography.CngAlgorithm]::ECDsaP256, [NullString]::Value, $options)
     New-Item -ItemType Directory -Force (Split-Path $keyFile) | Out-Null
     [IO.File]::WriteAllText($keyFile, [Convert]::ToBase64String($key.Export($private)))
     [IO.File]::WriteAllBytes("$root\src\update.pub", $key.Export([Security.Cryptography.CngKeyBlobFormat]::EccPublicBlob))
@@ -33,6 +35,8 @@ if ($NewKey) {
 }
 
 $version = [regex]::Match([IO.File]::ReadAllText("$root\Cargo.toml"), '(?m)^version = "(.+?)"').Groups[1].Value
+$changes = [regex]::Match([IO.File]::ReadAllText("$root\CHANGELOG.md"), "(?ms)^## $([regex]::Escape($version))\b.*?\n(.*?)(?=^## |\z)")
+if (-not $changes.Success) { throw "CHANGELOG.md has no section for $version." }
 $exe = "$root\target\release\snipr-pro.exe"
 # A running exe cannot be overwritten; the app deletes the .old file when it starts.
 if (Test-Path $exe) { Move-Item -Force $exe "$exe.old" }
@@ -49,3 +53,4 @@ $bytes = [IO.File]::ReadAllBytes($exe)
 if ([Text.Encoding]::ASCII.GetString($bytes).Contains($env:USERPROFILE)) { throw 'The exe contains your user folder.' }
 [IO.File]::WriteAllText("$root\target\release\update.txt", (New-Manifest $version $bytes))
 "Version $version is ready in target\release: attach snipr-pro.exe and update.txt to the release v$version."
+"Release notes:`n$($changes.Groups[1].Value.Trim())"

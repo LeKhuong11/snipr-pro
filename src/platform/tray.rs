@@ -43,7 +43,10 @@ impl Tray {
     /// Also called again after Explorer restarts.
     pub fn add(&self) {
         let mut data = self.data(NIF_ICON | NIF_MESSAGE | NIF_TIP);
-        copy_text(&mut data.szTip, "Snipr Pro (Win+Shift+S)");
+        copy_text(
+            &mut data.szTip,
+            concat!("Snipr Pro ", env!("CARGO_PKG_VERSION"), " (Win+Shift+S)"),
+        );
         // SAFETY: `data` is initialized and carries its own size.
         let _ = unsafe { Shell_NotifyIconW(NIM_ADD, &data) };
     }

@@ -1,6 +1,6 @@
 //! Connects hotkeys and the tray to the capture flow.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use crate::document::Document;
@@ -19,19 +19,31 @@ use crate::ui::overlay::{self, Overlay, Snapshot};
 use crate::ui::pin::Pin;
 use crate::ui::popup::{Next, Popup};
 use crate::ui::shared::{Request, Shared};
-use crate::update;
+use crate::update::{self, State, Updater};
 
 const MENU_CAPTURE: usize = 1;
 const MENU_EDIT: usize = 2;
 const MENU_AUTOSTART: usize = 3;
 const MENU_PRINT_SCREEN: usize = 4;
-const MENU_AUTO_UPDATE: usize = 5;
-const MENU_QUIT: usize = 6;
+const MENU_CHECK_UPDATES: usize = 5;
+const MENU_UPDATE: usize = 6;
+const MENU_VERSION: usize = 7;
+const MENU_QUIT: usize = 8;
 /// The newest recent image; the others follow.
 const MENU_FIRST_RECENT: usize = 100;
 const RUNNING: &str = "Đang chạy nền. Bấm Win+Shift+S để chụp.";
 const PRINT_SCREEN_TAKEN: &str = "Phím PrtScn đang bị app khác dùng.";
 const QUIT_QUESTION: &str = "Có ảnh đã sửa nhưng chưa copy hoặc lưu. Vẫn thoát?";
+const UPDATING: &str = "Đang tải bản mới...";
+const UPDATED: &str = "Đã cập nhật. Thoát rồi mở lại app để dùng bản mới.";
+const UPDATE_FAILED: &str = "Không tự cập nhật được. Mở trang tải về?";
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum End {
+    Quit,
+    /// A new version was installed and should take over.
+    Restart,
+}
 
 struct App {
     graphics: Rc<Graphics>,
@@ -41,10 +53,12 @@ struct App {
     pins: RefCell<Vec<Pin>>,
     recent: RefCell<Recent>,
     shared: Rc<Shared>,
+    updater: Updater,
+    end: Cell<End>,
 }
 
 impl App {
-    fn new(graphics: Rc<Graphics>, tray: Tray, shared: Rc<Shared>) -> Self {
+    fn new(graphics: Rc<Graphics>, tray: Tray, shared: Rc<Shared>, updater: Updater) -> Self {
         Self {
             graphics,
             tray,
@@ -53,12 +67,14 @@ impl App {
             pins: RefCell::default(),
             recent: RefCell::default(),
             shared,
+            updater,
+            end: Cell::new(End::Quit),
         }
     }
 }
 
 /// Runs until the user quits from the tray.
-pub fn run() -> Result<()> {
+pub fn run() -> Result<End> {
     let graphics = Rc::new(Graphics::new()?);
     let app: Rc<RefCell<Option<App>>> = Rc::default();
     let handler_app = app.clone();
@@ -79,11 +95,13 @@ pub fn run() -> Result<()> {
     } else {
         tray.notify(RUNNING);
     }
-    *app.borrow_mut() = Some(App::new(graphics, tray, shared));
+    let updater = Updater::new(window.handle().update_sender());
+    updater.watch();
+    *app.borrow_mut() = Some(App::new(graphics, tray, shared, updater));
     window::pump_until(|| false);
     // Removes the tray icon while the window still exists.
-    app.borrow_mut().take();
-    Ok(())
+    let app = app.borrow_mut().take();
+    Ok(app.map_or(End::Quit, |app| app.end.get()))
 }
 
 impl App {
@@ -95,6 +113,8 @@ impl App {
             Event::TrayMenu => self.show_menu(window),
             Event::TaskbarCreated => self.tray.add(),
             Event::LaunchedAgain => self.tray.notify(RUNNING),
+            Event::TrayMessageClick => self.offer_update(),
+            Event::UpdateChanged => self.show_update_state(),
             Event::PopupClosed(closed) => {
                 let popup = self.popup.borrow_mut().take_if(|popup| popup.is(closed));
                 let Some(popup) = popup else { return };
@@ -133,10 +153,12 @@ impl App {
                 }
             }
             Ok(Some(MENU_PRINT_SCREEN)) => self.toggle_print_screen(window),
-            Ok(Some(MENU_AUTO_UPDATE)) => {
+            Ok(Some(MENU_CHECK_UPDATES)) => {
                 self.shared
-                    .change_settings(|s| s.auto_update = !s.auto_update);
+                    .change_settings(|s| s.check_updates = !s.check_updates);
             }
+            Ok(Some(MENU_UPDATE)) => self.offer_update(),
+            Ok(Some(MENU_VERSION)) => process::open_url(update::RELEASES_URL),
             Ok(Some(MENU_QUIT)) => self.quit(),
             Ok(Some(id)) if id >= MENU_FIRST_RECENT => {
                 let document = self.recent.borrow_mut().take(id - MENU_FIRST_RECENT);
@@ -161,8 +183,7 @@ impl App {
             .map(|(i, label)| item(label, MENU_FIRST_RECENT + i, false))
             .collect();
         let settings = self.shared.settings();
-        let auto_update = format!("Tự cập nhật (đang dùng bản {})", update::VERSION);
-        vec![
+        let mut items = vec![
             item("Chụp mới\tWin+Shift+S", MENU_CAPTURE, false),
             item("Sửa ảnh từ clipboard", MENU_EDIT, false),
             MenuItem::Submenu("Ảnh gần đây", recent),
@@ -173,10 +194,58 @@ impl App {
                 autostart::is_enabled(),
             ),
             item("Dùng phím PrtScn", MENU_PRINT_SCREEN, settings.print_screen),
-            item(&auto_update, MENU_AUTO_UPDATE, settings.auto_update),
+            item(
+                "Báo khi có bản mới",
+                MENU_CHECK_UPDATES,
+                settings.check_updates,
+            ),
             MenuItem::Separator,
+            item(
+                &format!("Phiên bản {}", update::VERSION),
+                MENU_VERSION,
+                false,
+            ),
             item("Thoát", MENU_QUIT, false),
-        ]
+        ];
+        if let Some(release) = self.updater.available() {
+            let text = format!("Cập nhật lên bản {}", release.version);
+            items.splice(0..0, [item(&text, MENU_UPDATE, false), MenuItem::Separator]);
+        }
+        items
+    }
+
+    /// Does nothing when there is no update, so a click on any message may call it.
+    fn offer_update(&self) {
+        let Some(release) = self.updater.available() else {
+            return;
+        };
+        let question = format!(
+            "Cập nhật lên bản {}?\n\nApp sẽ tự mở lại. Ảnh ghim và ảnh gần đây sẽ mất.",
+            release.version
+        );
+        if process::ask_yes_no(&question) {
+            self.tray.notify(UPDATING);
+            self.updater.install(release);
+        }
+    }
+
+    fn show_update_state(&self) {
+        match self.updater.state() {
+            State::Available(release) => self.tray.notify(&format!(
+                "Có bản mới {}. Bấm vào đây để cập nhật.",
+                release.version
+            )),
+            // The user may have started editing during the download.
+            State::Installed if self.has_unexported_edits() => self.tray.notify(UPDATED),
+            State::Installed => {
+                self.end.set(End::Restart);
+                window::quit();
+            }
+            State::Failed(_) if process::ask_yes_no(UPDATE_FAILED) => {
+                process::open_url(update::RELEASES_URL);
+            }
+            _ => {}
+        }
     }
 
     fn toggle_print_screen(&self, window: WindowRef) {
@@ -190,14 +259,17 @@ impl App {
         self.shared.change_settings(|s| s.print_screen = wanted);
     }
 
-    fn quit(&self) {
-        let is_unexported = self.recent.borrow().has_unexported_edits()
+    fn has_unexported_edits(&self) -> bool {
+        self.recent.borrow().has_unexported_edits()
             || self
                 .editors
                 .borrow()
                 .iter()
-                .any(Editor::has_unexported_edits);
-        if !is_unexported || process::ask_yes_no(QUIT_QUESTION) {
+                .any(Editor::has_unexported_edits)
+    }
+
+    fn quit(&self) {
+        if !self.has_unexported_edits() || process::ask_yes_no(QUIT_QUESTION) {
             window::quit();
         }
     }
@@ -362,7 +434,12 @@ mod tests {
             &monitor,
         );
         let shared = Rc::new(Shared::new(owner, settings::Settings::default()));
-        let new = App::new(graphics, Tray::new(owner).unwrap(), shared);
+        let new = App::new(
+            graphics,
+            Tray::new(owner).unwrap(),
+            shared,
+            Updater::new(owner.update_sender()),
+        );
         new.popup.replace(Some(popup.unwrap()));
         new.recent
             .borrow_mut()

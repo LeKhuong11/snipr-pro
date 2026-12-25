@@ -1,16 +1,17 @@
-//! Replaces the exe with a newer release in the background. The new version runs
-//! from the next start on: restarting now would lose pins and recent images.
+//! Finds newer releases, and installs one when the user asks for it.
 //!
 //! A release has a file `update.txt` next to the exe, made by `scripts/release.ps1`:
 //! the version, the SHA-256 of the exe, and a signature over those two lines. An
-//! exe that was not signed with the author's key is never installed, not even when
-//! someone else gets hold of the GitHub account.
+//! exe that was not signed with the author's key is never offered or installed, not
+//! even when someone else gets hold of the GitHub account.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::{fs, io, thread};
 
 use crate::config::behavior::{UPDATE_FIRST_CHECK, UPDATE_INTERVAL};
+use crate::platform::window::UpdateSender;
 use crate::platform::{Result, crypto, http};
 use crate::settings;
 
@@ -22,39 +23,111 @@ const MAX_EXE: usize = 32 * 1024 * 1024;
 const PUBLIC_KEY: &[u8] = include_bytes!("update.pub");
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const RELEASES_URL: &str = "https://github.com/LeKhuong11/snipr-pro/releases";
 
-/// Failures are not reported: the user did not ask for anything, and the next
-/// check may well succeed.
-pub fn start() {
-    if let Ok(exe) = std::env::current_exe() {
-        // Still there when the previous version has not quite ended yet.
-        let _ = fs::remove_file(with_suffix(&exe, ".old"));
+#[derive(Clone, Debug, PartialEq)]
+pub struct Release {
+    pub version: String,
+    exe_hash: Vec<u8>,
+}
+
+#[derive(Clone, Default)]
+pub enum State {
+    #[default]
+    UpToDate,
+    Available(Release),
+    Installing,
+    /// The new version runs from the next start on.
+    Installed,
+    /// Can be tried again.
+    Failed(Release),
+}
+
+/// Network work happens on other threads; the app is told about every new state.
+pub struct Updater {
+    state: Arc<Mutex<State>>,
+    sender: UpdateSender,
+}
+
+impl Updater {
+    pub fn new(sender: UpdateSender) -> Self {
+        Self {
+            state: Arc::default(),
+            sender,
+        }
+    }
+
+    /// Looks for a newer version now and then for as long as the app runs. Failures
+    /// are not reported: the user did not ask for anything.
+    pub fn watch(&self) {
+        if let Ok(exe) = std::env::current_exe() {
+            // Left by the last update. May still be in use right after it.
+            let _ = fs::remove_file(with_suffix(&exe, ".old"));
+        }
+        let (state, sender) = (self.state.clone(), self.sender);
         thread::spawn(move || {
             thread::sleep(UPDATE_FIRST_CHECK);
-            while !(settings::load().auto_update && update(&exe).unwrap_or(false)) {
+            loop {
+                if settings::load().check_updates
+                    && let Ok(Some(release)) = check()
+                {
+                    let mut state = lock(&state);
+                    if !matches!(*state, State::Installing | State::Installed) {
+                        *state = State::Available(release);
+                        sender.send();
+                    }
+                }
                 thread::sleep(UPDATE_INTERVAL);
             }
         });
     }
-}
 
-/// Returns whether a newer version was installed.
-fn update(exe: &Path) -> Result<bool> {
-    let manifest = http::get(HOST, MANIFEST_PATH, MAX_MANIFEST)?;
-    let Some(hash) = newer_exe(&String::from_utf8_lossy(&manifest), VERSION) else {
-        return Ok(false);
-    };
-    let new = http::get(HOST, EXE_PATH, MAX_EXE)?;
-    if crypto::sha256(&new)?[..] != hash {
-        return Ok(false);
+    pub fn state(&self) -> State {
+        lock(&self.state).clone()
     }
-    install(exe, &new)?;
-    Ok(true)
+
+    /// The release the user can install now.
+    pub fn available(&self) -> Option<Release> {
+        match self.state() {
+            State::Available(release) | State::Failed(release) => Some(release),
+            _ => None,
+        }
+    }
+
+    pub fn install(&self, release: Release) {
+        *lock(&self.state) = State::Installing;
+        let (state, sender) = (self.state.clone(), self.sender);
+        thread::spawn(move || {
+            let new = match download_and_install(&release) {
+                Ok(()) => State::Installed,
+                Err(_) => State::Failed(release),
+            };
+            *lock(&state) = new;
+            sender.send();
+        });
+    }
 }
 
-/// The hash of the released exe, if the manifest is genuine and newer than
-/// `current`. An older one could bring back a version with known flaws.
-fn newer_exe(manifest: &str, current: &str) -> Option<Vec<u8>> {
+fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
+    state.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn check() -> Result<Option<Release>> {
+    let manifest = http::get(HOST, MANIFEST_PATH, MAX_MANIFEST)?;
+    Ok(newer_release(&String::from_utf8_lossy(&manifest), VERSION))
+}
+
+fn download_and_install(release: &Release) -> Result<()> {
+    let new = http::get(HOST, EXE_PATH, MAX_EXE)?;
+    if crypto::sha256(&new)?[..] != release.exe_hash {
+        return Err(io::Error::from(io::ErrorKind::InvalidData).into());
+    }
+    install(&std::env::current_exe()?, &new)?;
+    Ok(())
+}
+
+/// The release a manifest describes, if it is genuine and newer than `current`. An older one could bring back a version with known flaws.
+fn newer_release(manifest: &str, current: &str) -> Option<Release> {
     let mut lines = manifest.lines();
     let (version, hash, signature) = (lines.next()?, lines.next()?, lines.next()?);
     let signed = format!("{version}\n{hash}");
@@ -62,7 +135,10 @@ fn newer_exe(manifest: &str, current: &str) -> Option<Vec<u8>> {
     if parse_version(version)? <= parse_version(current)? {
         return None;
     }
-    from_hex(hash)
+    Some(Release {
+        version: version.into(),
+        exe_hash: from_hex(hash)?,
+    })
 }
 
 fn parse_version(text: &str) -> Option<[u32; 3]> {
@@ -103,14 +179,15 @@ mod tests {
 
     #[test]
     fn a_genuine_newer_version_is_accepted() {
-        let hash = newer_exe(GENUINE, "0.0.0").unwrap();
-        assert_eq!(hash, crypto::sha256(b"test").unwrap());
+        let release = newer_release(GENUINE, "0.0.0").unwrap();
+        assert_eq!(release.version, "0.0.1");
+        assert_eq!(release.exe_hash, crypto::sha256(b"test").unwrap());
     }
 
     #[test]
     fn the_same_or_an_older_version_is_ignored() {
-        assert_eq!(newer_exe(GENUINE, "0.0.1"), None);
-        assert_eq!(newer_exe(GENUINE, VERSION), None);
+        assert_eq!(newer_release(GENUINE, "0.0.1"), None);
+        assert_eq!(newer_release(GENUINE, VERSION), None);
     }
 
     #[test]
@@ -130,7 +207,7 @@ mod tests {
             "Not Found".into(),
             String::new(),
         ] {
-            assert_eq!(newer_exe(&forged, "0.0.0"), None, "{forged}");
+            assert_eq!(newer_release(&forged, "0.0.0"), None, "{forged}");
         }
     }
 

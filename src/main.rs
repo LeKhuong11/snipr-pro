@@ -31,13 +31,17 @@ fn main() {
 
 fn start() -> platform::Result<()> {
     process::init()?;
-    if !process::claim_single_instance()? {
+    let Some(instance) = process::SingleInstance::claim()? else {
         return platform::window::tell_running_instance();
-    }
+    };
     // Files left behind by a crash or by apps that still had them open.
     temp_files::clear();
-    update::start();
     let result = app::run();
     temp_files::clear();
-    result
+    if result? == app::End::Restart {
+        // Otherwise the new process would find this one still running.
+        drop(instance);
+        std::process::Command::new(std::env::current_exe()?).spawn()?;
+    }
+    Ok(())
 }
