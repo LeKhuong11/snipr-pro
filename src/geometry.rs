@@ -63,6 +63,35 @@ impl Rect {
         (!r.is_empty()).then_some(r)
     }
 
+    /// Grows every side by `by` pixels; negative values shrink.
+    pub fn expand(&self, by: i32) -> Self {
+        Self::new(
+            self.left - by,
+            self.top - by,
+            self.right + by,
+            self.bottom + by,
+        )
+    }
+
+    pub fn center(&self) -> Point {
+        Point {
+            x: (self.left + self.right) / 2,
+            y: (self.top + self.bottom) / 2,
+        }
+    }
+
+    /// This size centered in `room`, shrunk to fit but never enlarged.
+    pub fn fit_into(&self, room: Rect) -> Rect {
+        let shrink = (room.width() as f32 / self.width() as f32)
+            .min(room.height() as f32 / self.height() as f32)
+            .min(1.0);
+        let scaled = |size: i32| ((size as f32 * shrink) as i32).max(1);
+        let (width, height) = (scaled(self.width()), scaled(self.height()));
+        let left = room.left + (room.width() - width) / 2;
+        let top = room.top + (room.height() - height) / 2;
+        Rect::new(left, top, left + width, top + height)
+    }
+
     pub fn offset(&self, dx: i32, dy: i32) -> Self {
         Self::new(
             self.left + dx,
@@ -93,6 +122,17 @@ mod tests {
         assert!(monitor.contains(Point { x: 1920, y: -10 }));
         assert!(!monitor.contains(Point { x: 3840, y: 0 }));
         assert_eq!(monitor.offset(0, 10), Rect::new(1920, 0, 3840, 1080));
+    }
+
+    #[test]
+    fn fit_into_keeps_the_shape_and_never_enlarges() {
+        let room = Rect::new(10, 10, 110, 60);
+        let wide = Rect::new(0, 0, 400, 100).fit_into(room);
+        assert_eq!(wide, Rect::new(10, 22, 110, 47));
+        let small = Rect::new(0, 0, 20, 10).fit_into(room);
+        assert_eq!(small, Rect::new(50, 30, 70, 40));
+        // A one-pixel line must stay visible.
+        assert_eq!(Rect::new(0, 0, 3000, 1).fit_into(room).height(), 1);
     }
 
     #[test]

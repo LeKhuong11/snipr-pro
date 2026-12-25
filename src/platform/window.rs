@@ -5,10 +5,15 @@ use std::rc::Rc;
 use std::sync::OnceLock;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use windows::Win32::Graphics::Gdi::{InvalidateRect, UpdateWindow, ValidateRect};
+use windows::Win32::Graphics::Dwm::*;
+use windows::Win32::Graphics::Gdi::{
+    CreateRectRgn, DeleteObject, InvalidateRect, UpdateWindow, ValidateRect,
+};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    ReleaseCapture, SetCapture, VK_ESCAPE, VK_RETURN, VK_SPACE,
+    ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_ESCAPE, VK_RETURN,
+    VK_SPACE,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, Result, w};
@@ -19,7 +24,9 @@ use crate::geometry::{Point, Rect};
 pub(super) const WM_TRAY: u32 = WM_APP + 1;
 /// Sent by a second launch to the instance that already runs.
 const WM_LAUNCHED_AGAIN: u32 = WM_APP + 2;
+const WM_POPUP_CLOSED: u32 = WM_APP + 3;
 const HIDDEN_CLASS: PCWSTR = w!("SniprPro.Hidden");
+const TIMER_ID: usize = 1;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Key {
@@ -41,6 +48,11 @@ pub enum Event {
     CaptureHotkey,
     /// The user started the app while it was already running.
     LaunchedAgain,
+    /// The mouse left the window. Sent only to popups.
+    MouseLeave,
+    Timer,
+    /// The popup is done and can be destroyed.
+    PopupClosed(WindowRef),
     TrayClick,
     TrayMenu,
     /// Explorer restarted: tray icons must be added again.
@@ -53,12 +65,14 @@ pub enum Kind {
     Hidden,
     /// Borderless and topmost, with a crosshair cursor.
     Overlay,
+    /// Topmost with a transparent background; never takes keyboard focus.
+    Popup,
 }
 
 type Handler = RefCell<Box<dyn FnMut(WindowRef, Event)>>;
 
 /// A borrowed window handle, passed to event handlers.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WindowRef(pub(super) HWND);
 
 impl WindowRef {
@@ -73,12 +87,61 @@ impl WindowRef {
         let _ = unsafe { UpdateWindow(self.0) };
     }
 
+    pub fn show_without_focus(self) {
+        // SAFETY: a stale handle only makes the call fail.
+        let _ = unsafe { ShowWindow(self.0, SW_SHOWNOACTIVATE) };
+    }
+
+    pub fn hide(self) {
+        // SAFETY: a stale handle only makes the call fail.
+        let _ = unsafe { ShowWindow(self.0, SW_HIDE) };
+    }
+
+    /// Sends one `Event::Timer` after `delay_ms`, unless started again or stopped.
+    pub fn start_timer(self, delay_ms: u32) {
+        // SAFETY: a stale handle only makes the call fail.
+        unsafe { SetTimer(Some(self.0), TIMER_ID, delay_ms, None) };
+    }
+
+    pub fn stop_timer(self) {
+        // SAFETY: a stale handle only makes the call fail.
+        let _ = unsafe { KillTimer(Some(self.0), TIMER_ID) };
+    }
+
+    /// Asks for one `Event::MouseLeave` when the mouse leaves.
+    pub fn watch_mouse_leave(self) {
+        let mut request = TRACKMOUSEEVENT {
+            cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+            dwFlags: TME_LEAVE,
+            hwndTrack: self.0,
+            dwHoverTime: 0,
+        };
+        // SAFETY: `request` is initialized and carries its own size.
+        let _ = unsafe { TrackMouseEvent(&mut request) };
+    }
+
+    /// Tells this window that `popup` is done.
+    pub fn post_popup_closed(self, popup: WindowRef) {
+        // SAFETY: a stale handle only makes the call fail.
+        let _ = unsafe {
+            PostMessageW(
+                Some(self.0),
+                WM_POPUP_CLOSED,
+                WPARAM(popup.0.0 as usize),
+                LPARAM(0),
+            )
+        };
+    }
+
     pub fn show_and_focus(self) {
-        // SAFETY: a stale handle only makes the calls fail.
-        unsafe {
-            let _ = ShowWindow(self.0, SW_SHOW);
-            let _ = SetForegroundWindow(self.0);
-        }
+        // SAFETY: a stale handle only makes the call fail.
+        let _ = unsafe { ShowWindow(self.0, SW_SHOW) };
+        self.focus();
+    }
+
+    pub fn focus(self) {
+        // SAFETY: a stale handle only makes the call fail.
+        let _ = unsafe { SetForegroundWindow(self.0) };
     }
 }
 
@@ -100,6 +163,11 @@ impl Window {
                 w!("SniprPro.Overlay"),
                 IDC_CROSS,
                 WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+            ),
+            Kind::Popup => (
+                w!("SniprPro.Popup"),
+                IDC_HAND,
+                WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
             ),
         };
         let handler: Rc<Handler> = Rc::new(RefCell::new(Box::new(handler)));
@@ -130,6 +198,9 @@ impl Window {
                 None,
             )?;
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, Rc::as_ptr(&handler) as isize);
+            if kind == Kind::Popup {
+                make_transparent(hwnd)?;
+            }
             hwnd
         };
         Ok(Self {
@@ -174,6 +245,38 @@ pub fn pump_until(done: impl Fn() -> bool) {
             }
         }
     }
+}
+
+/// Lets the desktop show through wherever the window paints with alpha.
+fn make_transparent(hwnd: HWND) -> Result<()> {
+    // SAFETY: the region is ours and freed after the call. An empty blur region
+    // turns on per-pixel alpha without blurring anything.
+    unsafe {
+        let region = CreateRectRgn(0, 0, -1, -1);
+        let result = DwmEnableBlurBehindWindow(
+            hwnd,
+            &DWM_BLURBEHIND {
+                dwFlags: DWM_BB_ENABLE | DWM_BB_BLURREGION,
+                fEnable: true.into(),
+                hRgnBlur: region,
+                ..Default::default()
+            },
+        );
+        let _ = DeleteObject(region.into());
+        result
+    }
+}
+
+/// Waits until hidden windows are really gone from the screen.
+pub fn wait_for_screen_update() {
+    // SAFETY: a plain call.
+    let _ = unsafe { DwmFlush() };
+}
+
+/// Mouse travel, in pixels, that turns a press into a drag.
+pub fn drag_threshold() -> i32 {
+    // SAFETY: a plain metric query.
+    unsafe { GetSystemMetrics(SM_CXDRAG) }
 }
 
 pub fn tell_running_instance() -> Result<()> {
@@ -233,6 +336,9 @@ fn to_event(msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Event> {
         WM_KEYUP => key_from(wparam).map(Event::KeyUp),
         WM_HOTKEY => Some(Event::CaptureHotkey),
         WM_LAUNCHED_AGAIN => Some(Event::LaunchedAgain),
+        WM_POPUP_CLOSED => Some(Event::PopupClosed(WindowRef(HWND(wparam.0 as _)))),
+        WM_MOUSELEAVE => Some(Event::MouseLeave),
+        WM_TIMER => Some(Event::Timer),
         WM_TRAY => match lparam.0 as u32 {
             WM_LBUTTONUP => Some(Event::TrayClick),
             WM_RBUTTONUP => Some(Event::TrayMenu),

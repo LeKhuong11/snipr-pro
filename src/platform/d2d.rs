@@ -66,11 +66,26 @@ impl Graphics {
     }
 
     pub fn canvas(&self, window: WindowRef, width: i32, height: i32) -> Result<Canvas> {
+        self.new_canvas(window, width, height, D2D1_ALPHA_MODE_IGNORE)
+    }
+
+    /// For `Kind::Popup` windows: what is not painted stays see-through.
+    pub fn transparent_canvas(&self, window: WindowRef, width: i32, height: i32) -> Result<Canvas> {
+        self.new_canvas(window, width, height, D2D1_ALPHA_MODE_PREMULTIPLIED)
+    }
+
+    fn new_canvas(
+        &self,
+        window: WindowRef,
+        width: i32,
+        height: i32,
+        alpha: D2D1_ALPHA_MODE,
+    ) -> Result<Canvas> {
         // SAFETY: both property structs live through the call.
         let target = unsafe {
             self.d2d.CreateHwndRenderTarget(
                 &D2D1_RENDER_TARGET_PROPERTIES {
-                    pixelFormat: opaque_bgra(),
+                    pixelFormat: bgra(alpha),
                     dpiX: DPI,
                     dpiY: DPI,
                     ..Default::default()
@@ -92,10 +107,10 @@ impl Graphics {
     }
 }
 
-fn opaque_bgra() -> D2D1_PIXEL_FORMAT {
+fn bgra(alpha: D2D1_ALPHA_MODE) -> D2D1_PIXEL_FORMAT {
     D2D1_PIXEL_FORMAT {
         format: DXGI_FORMAT_B8G8R8A8_UNORM,
-        alphaMode: D2D1_ALPHA_MODE_IGNORE,
+        alphaMode: alpha,
     }
 }
 
@@ -130,7 +145,7 @@ impl Canvas {
             height: image.height as u32,
         };
         let properties = D2D1_BITMAP_PROPERTIES {
-            pixelFormat: opaque_bgra(),
+            pixelFormat: bgra(D2D1_ALPHA_MODE_IGNORE),
             dpiX: DPI,
             dpiY: DPI,
         };
@@ -177,6 +192,21 @@ impl Canvas {
         unsafe { self.target.BeginDraw() };
     }
 
+    /// Makes the whole canvas see-through again.
+    pub fn clear(&self) {
+        // SAFETY: see the note on this impl.
+        unsafe { self.target.Clear(None) };
+    }
+
+    /// Moves everything drawn from now on `dx` pixels to the right.
+    pub fn shift_right(&self, dx: i32) {
+        // SAFETY: see the note on this impl.
+        unsafe {
+            self.target
+                .SetTransform(&Matrix3x2::translation(dx as f32, 0.0))
+        };
+    }
+
     pub fn end(&self) -> Result<Frame> {
         // SAFETY: see the note on this impl.
         match unsafe { self.target.EndDraw(None, None) } {
@@ -202,6 +232,20 @@ impl Canvas {
                 1.0,
                 D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
                 Some(&area),
+            );
+        }
+    }
+
+    /// Draws the whole texture scaled into `area`.
+    pub fn draw_scaled(&self, texture: &Texture, area: Rect) {
+        // SAFETY: see the note on this impl.
+        unsafe {
+            self.target.DrawBitmap(
+                &texture.0,
+                Some(&rect_f(area)),
+                1.0,
+                D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                None,
             );
         }
     }
@@ -278,6 +322,15 @@ impl Canvas {
         unsafe {
             self.target
                 .DrawRectangle(&edge, &self.brush(color)?, width, None)
+        };
+        Ok(())
+    }
+
+    pub fn line(&self, from: Point, to: Point, width: f32, color: Color) -> Result<()> {
+        // SAFETY: see the note on this impl.
+        unsafe {
+            self.target
+                .DrawLine(vector(from), vector(to), &self.brush(color)?, width, None)
         };
         Ok(())
     }

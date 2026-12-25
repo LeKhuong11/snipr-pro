@@ -11,8 +11,8 @@ Hợp đồng: [file thiết kế](../../docs/superpowers/specs/2026-12-25-snipr
 
 | # | Phase | Status | Depends on | Dùng thử được gì |
 |---|---|---|---|---|
-| 1 | [Chụp cơ bản](phase-01-capture.md) | chờ thử tay | - | `Win+Shift+S`, chọn vùng/cửa sổ/màn hình, dán bằng `Ctrl+V` |
-| 2 | [Popup và xuất ảnh](phase-02-popup.md) | pending | 1 | Popup, lưu PNG, kéo thả |
+| 1 | [Chụp cơ bản](phase-01-capture.md) | done | - | `Win+Shift+S`, chọn vùng/cửa sổ/màn hình, dán bằng `Ctrl+V` |
+| 2 | [Popup và xuất ảnh](phase-02-popup.md) | chờ thử tay | 1 | Popup, lưu PNG, kéo thả |
 | 3 | [Cửa sổ sửa ảnh](phase-03-editor.md) | pending | 2 | Đủ bộ công cụ, che thông tin, copy bản đã sửa |
 | 4 | [Ghim, khay, hoàn thiện](phase-04-finish.md) | pending | 3 | Ghim, ảnh gần đây, khởi động cùng Windows |
 

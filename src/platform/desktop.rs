@@ -4,12 +4,14 @@ use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{
     DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
 };
-use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR};
+use windows::Win32::Graphics::Gdi::{
+    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
+};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::BOOL;
 
-use crate::geometry::{Point, Rect};
+use crate::geometry::Rect;
 
 const DEFAULT_DPI: f32 = 96.0;
 
@@ -19,6 +21,8 @@ const DESKTOP_CLASSES: [&str; 2] = ["Progman", "WorkerW"];
 #[derive(Clone, Copy, Debug)]
 pub struct Monitor {
     pub area: Rect,
+    /// `area` without the taskbar.
+    pub work_area: Rect,
     /// 1.0 at 100% display scaling.
     pub scale: f32,
 }
@@ -62,11 +66,18 @@ pub fn monitors() -> Vec<Monitor> {
 
 extern "system" fn on_monitor(monitor: HMONITOR, _: HDC, area: *mut RECT, out: LPARAM) -> BOOL {
     let (mut dpi, mut dpi_y) = (0, 0);
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
     // SAFETY: Windows passes a valid rect, and `out` is the Vec from `monitors`.
     unsafe {
         let known = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut dpi_y).is_ok();
+        let area = Rect::from(*area);
+        let has_info = GetMonitorInfoW(monitor, &mut info).as_bool();
         (*(out.0 as *mut Vec<Monitor>)).push(Monitor {
-            area: (*area).into(),
+            area,
+            work_area: if has_info { info.rcWork.into() } else { area },
             scale: if known { dpi as f32 / DEFAULT_DPI } else { 1.0 },
         });
     }
@@ -125,11 +136,7 @@ fn visible_bounds(hwnd: HWND, monitors: &[Monitor]) -> Option<Rect> {
     }
     if maximized {
         // A maximized window reaches a few pixels past its monitor.
-        let center = Point {
-            x: (bounds.left + bounds.right) / 2,
-            y: (bounds.top + bounds.bottom) / 2,
-        };
-        let monitor = monitors.iter().find(|m| m.area.contains(center))?;
+        let monitor = monitors.iter().find(|m| m.area.contains(bounds.center()))?;
         return bounds.intersect(&monitor.area);
     }
     Some(bounds)
@@ -145,6 +152,7 @@ mod tests {
         assert!(!monitors.is_empty());
         for m in &monitors {
             assert_eq!(m.area.intersect(&virtual_screen()), Some(m.area));
+            assert_eq!(m.work_area.intersect(&m.area), Some(m.work_area));
             assert!(m.scale >= 1.0);
         }
     }

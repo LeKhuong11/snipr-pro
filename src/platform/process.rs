@@ -2,6 +2,8 @@
 
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
 use windows::Win32::System::Ole::OleInitialize;
+use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
@@ -33,4 +35,34 @@ pub fn show_error(message: &str) {
     unsafe {
         MessageBoxW(None, &HSTRING::from(message), w!("Snipr Pro"), MB_ICONERROR);
     }
+}
+
+/// Local time as `2026-12-25_09-05-07`: sortable and valid in a file name.
+pub fn timestamp() -> String {
+    // SAFETY: a plain query.
+    let t = unsafe { GetLocalTime() };
+    format!(
+        "{:04}-{:02}-{:02}_{:02}-{:02}-{:02}",
+        t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond
+    )
+}
+
+/// Whether the user picked dark mode for apps. Light when the setting is missing.
+/// The mode of the taskbar and notifications; apps can be set differently.
+pub fn uses_dark_theme() -> bool {
+    let mut light = 1u32;
+    let mut size = size_of::<u32>() as u32;
+    // SAFETY: `light` is a DWORD and `size` holds its exact size.
+    unsafe {
+        let _ = RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            w!("SystemUsesLightTheme"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&raw mut light).cast()),
+            Some(&mut size),
+        );
+    }
+    light == 0
 }

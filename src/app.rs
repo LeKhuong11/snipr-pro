@@ -4,12 +4,14 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::geometry::{Point, Rect};
+use crate::image::Image;
 use crate::platform::d2d::Graphics;
 use crate::platform::tray::Tray;
 use crate::platform::window::{self, Event, Kind, Window, WindowRef};
 use crate::platform::{Result, capture, clipboard, desktop, hotkey};
 use crate::selection::Outcome;
 use crate::ui::overlay::{self, Overlay, Snapshot};
+use crate::ui::popup::Popup;
 
 const MENU: [&str; 2] = ["Chụp mới\tWin+Shift+S", "Thoát"];
 const MENU_CAPTURE: usize = 0;
@@ -19,6 +21,7 @@ const RUNNING: &str = "Đang chạy nền. Bấm Win+Shift+S để chụp.";
 struct App {
     graphics: Rc<Graphics>,
     tray: Tray,
+    popup: RefCell<Option<Popup>>,
 }
 
 /// Runs until the user quits from the tray.
@@ -39,7 +42,11 @@ pub fn run() -> Result<()> {
         Ok(()) => tray.notify(RUNNING),
         Err(_) => tray.notify(&format!("{RUNNING} Phím PrtScn đang bị app khác dùng.")),
     }
-    *app.borrow_mut() = Some(App { graphics, tray });
+    *app.borrow_mut() = Some(App {
+        graphics,
+        tray,
+        popup: RefCell::default(),
+    });
     window::pump_until(|| false);
     // Removes the tray icon while the window still exists.
     app.borrow_mut().take();
@@ -59,6 +66,9 @@ impl App {
             },
             Event::TaskbarCreated => self.tray.add(),
             Event::LaunchedAgain => self.tray.notify(RUNNING),
+            Event::PopupClosed(closed) => {
+                self.popup.borrow_mut().take_if(|popup| popup.is(closed));
+            }
             _ => {}
         }
     }
@@ -66,16 +76,19 @@ impl App {
     fn capture(&self, window: WindowRef) {
         if let Err(e) = self.try_capture(window) {
             self.tray
-                .notify(&format!("Chưa copy được. {}", e.message()));
+                .notify(&format!("Có lỗi khi chụp. {}", e.message()));
         }
     }
 
     fn try_capture(&self, window: WindowRef) -> Result<()> {
+        if self.popup.take().is_some() {
+            window::wait_for_screen_update();
+        }
         let snapshot = Rc::new(take_snapshot()?);
         let outcome = Overlay::open(self.graphics.clone(), snapshot.clone())?.run()?;
         match outcome {
             Outcome::Area(area) => match snapshot.image.crop(area) {
-                Some(image) => clipboard::write_capture(window, &image),
+                Some(image) => self.deliver(window, image, area.center(), &snapshot),
                 None => Ok(()),
             },
             Outcome::Color(at) => match snapshot.image.hex_color(at) {
@@ -84,6 +97,31 @@ impl App {
             },
             Outcome::Cancelled => Ok(()),
         }
+    }
+
+    /// Copies the capture, then shows the popup on the monitor it came from.
+    fn deliver(
+        &self,
+        window: WindowRef,
+        image: Image,
+        center: Point,
+        snapshot: &Snapshot,
+    ) -> Result<()> {
+        let copied = clipboard::write_capture(window, &image).is_ok();
+        let center = Point {
+            x: center.x + snapshot.origin.x,
+            y: center.y + snapshot.origin.y,
+        };
+        let monitors = &snapshot.monitors;
+        let monitor = monitors
+            .iter()
+            .find(|m| m.area.contains(center))
+            .or(monitors.first());
+        if let Some(monitor) = monitor {
+            let popup = Popup::show(self.graphics.clone(), window, image, copied, monitor)?;
+            self.popup.replace(Some(popup));
+        }
+        Ok(())
     }
 }
 

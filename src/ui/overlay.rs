@@ -3,6 +3,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use super::scaled;
 use crate::geometry::{Point, Rect};
 use crate::image::Image;
 use crate::platform::Result;
@@ -74,6 +75,7 @@ impl Overlay {
             .iter()
             .map(|m| Monitor {
                 area: m.area.offset(-x, -y),
+                work_area: m.work_area.offset(-x, -y),
                 scale: m.scale,
             })
             .collect();
@@ -182,6 +184,7 @@ impl State {
         let Some(&Monitor {
             area: visible,
             scale,
+            ..
         }) = monitor
         else {
             return Ok(());
@@ -247,10 +250,6 @@ fn lens_center(cursor: Point, visible: Rect, reach: i32, radius: i32, below: i32
         x: flip(cursor.x, radius * 3 / 2, visible.right),
         y: flip(cursor.y, radius + below * 2, visible.bottom),
     }
-}
-
-fn scaled(size: i32, scale: f32) -> i32 {
-    (size as f32 * scale).round() as i32
 }
 
 /// Text on a dark rounded box.

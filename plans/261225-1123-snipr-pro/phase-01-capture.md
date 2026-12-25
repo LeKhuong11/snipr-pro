@@ -1,5 +1,5 @@
 # Phase 01: Chụp cơ bản
-Status: code done, waiting for the user's manual check
+Status: done
 
 ## Task 1.1: Khung project chạy nền
 - Tier: standard | Batch: 1
