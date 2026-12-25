@@ -9,7 +9,7 @@
 ![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-2F6FED)
 ![Rust](https://img.shields.io/badge/Rust-E43717?logo=rust&logoColor=white)
 ![Dưới 500 KB](https://img.shields.io/badge/File_exe-d%C6%B0%E1%BB%9Bi_500_KB-43A047)
-![Không gửi gì ra mạng](https://img.shields.io/badge/M%E1%BA%A1ng-kh%C3%B4ng_g%E1%BB%ADi_g%C3%AC-8E24AA)
+![Không gửi ảnh ra mạng](https://img.shields.io/badge/%E1%BA%A2nh-kh%C3%B4ng_g%E1%BB%ADi_ra_m%E1%BA%A1ng-8E24AA)
 
 [![Tải về snipr-pro.exe](https://img.shields.io/badge/%E2%AC%87_T%E1%BA%A3i_v%E1%BB%81-snipr--pro.exe-2F6FED?style=for-the-badge)](https://github.com/LeKhuong11/snipr-pro/raw/main/target/release/snipr-pro.exe)
 
@@ -35,6 +35,7 @@
 - 📌 Ghim ảnh nổi trên mọi cửa sổ
 - 🖱️ Kéo ảnh từ popup thả sang app khác
 - 🕘 Mở lại 5 ảnh gần nhất từ khay
+- 🔄 Tự cập nhật từ GitHub, tắt được trong menu khay
 
 Sửa xong chỉ cần chuyển sang app khác và dán, ảnh đã được copy sẵn.
 

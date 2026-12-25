@@ -1,5 +1,11 @@
 //! Timings, limits and step sizes.
 
+use std::time::Duration;
+
+/// Leaves the network alone while Windows is still starting up.
+pub const UPDATE_FIRST_CHECK: Duration = Duration::from_secs(60);
+pub const UPDATE_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+
 pub const POPUP_VISIBLE_MS: u32 = 6000;
 pub const POPUP_SLIDE_FRAMES: i32 = 8;
 

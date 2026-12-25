@@ -15,6 +15,7 @@ mod settings;
 mod temp_files;
 mod text_edit;
 mod ui;
+mod update;
 mod view;
 
 use platform::process;
@@ -35,6 +36,7 @@ fn start() -> platform::Result<()> {
     }
     // Files left behind by a crash or by apps that still had them open.
     temp_files::clear();
+    update::start();
     let result = app::run();
     temp_files::clear();
     result

@@ -3,12 +3,14 @@
 pub mod autostart;
 pub mod capture;
 pub mod clipboard;
+pub mod crypto;
 pub mod d2d;
 pub mod decode;
 pub mod desktop;
 pub mod dialog;
 pub mod dragdrop;
 pub mod hotkey;
+pub mod http;
 pub mod png;
 pub mod process;
 pub mod tray;

@@ -100,7 +100,8 @@ category: stack
 - The auto-copied original goes into clipboard history (Win+V) but is excluded
   from cloud sync;
   the edited copy has no restriction.
-- No network access.
+- The only network access is the update check in `src/update.rs`. It never sends
+  user data and installs only an exe signed with the author's key.
 
 ## Testing and checks
 

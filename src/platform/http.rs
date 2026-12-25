@@ -1,0 +1,97 @@
+//! Downloads over HTTPS with the client built into Windows.
+
+use std::ffi::c_void;
+
+use windows::Win32::Foundation::E_FAIL;
+use windows::Win32::Networking::WinHttp::*;
+use windows::core::{Error, HSTRING, PCWSTR, Result, w};
+
+const HTTPS_PORT: u16 = 443;
+const STATUS_OK: u32 = 200;
+const TIMEOUT_MS: i32 = 30_000;
+const CHUNK: usize = 64 * 1024;
+
+struct Handle(*mut c_void);
+
+impl Handle {
+    fn new(raw: *mut c_void) -> Result<Self> {
+        if raw.is_null() {
+            return Err(Error::from_thread());
+        }
+        Ok(Self(raw))
+    }
+}
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        // SAFETY: the handle came from WinHTTP and is closed once.
+        let _ = unsafe { WinHttpCloseHandle(self.0) };
+    }
+}
+
+/// Follows redirects, but never to plain HTTP. Fails on any status but 200 and
+/// when the answer is longer than `limit` bytes.
+pub fn get(host: &str, path: &str, limit: usize) -> Result<Vec<u8>> {
+    // SAFETY: all strings and buffers outlive the calls they are passed to, and
+    // the handles are closed in reverse order of opening.
+    unsafe {
+        let session = Handle::new(WinHttpOpen(
+            w!("snipr-pro"),
+            WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+            PCWSTR::null(),
+            PCWSTR::null(),
+            0,
+        ))?;
+        WinHttpSetTimeouts(session.0, TIMEOUT_MS, TIMEOUT_MS, TIMEOUT_MS, TIMEOUT_MS)?;
+        let connection = Handle::new(WinHttpConnect(
+            session.0,
+            &HSTRING::from(host),
+            HTTPS_PORT,
+            0,
+        ))?;
+        let request = Handle::new(WinHttpOpenRequest(
+            connection.0,
+            w!("GET"),
+            &HSTRING::from(path),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            std::ptr::null(),
+            WINHTTP_FLAG_SECURE,
+        ))?;
+        WinHttpSendRequest(request.0, None, None, 0, 0, 0)?;
+        WinHttpReceiveResponse(request.0, std::ptr::null_mut())?;
+
+        let mut status = 0u32;
+        let mut size = size_of::<u32>() as u32;
+        WinHttpQueryHeaders(
+            request.0,
+            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+            PCWSTR::null(),
+            Some((&raw mut status).cast()),
+            &mut size,
+            std::ptr::null_mut(),
+        )?;
+        if status != STATUS_OK {
+            return Err(Error::new(E_FAIL, format!("HTTP {status}")));
+        }
+
+        let mut body = Vec::new();
+        let mut chunk = vec![0u8; CHUNK];
+        loop {
+            let mut read = 0;
+            WinHttpReadData(
+                request.0,
+                chunk.as_mut_ptr().cast(),
+                CHUNK as u32,
+                &mut read,
+            )?;
+            if read == 0 {
+                return Ok(body);
+            }
+            body.extend_from_slice(&chunk[..read as usize]);
+            if body.len() > limit {
+                return Err(Error::new(E_FAIL, "too long"));
+            }
+        }
+    }
+}

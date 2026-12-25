@@ -19,12 +19,14 @@ use crate::ui::overlay::{self, Overlay, Snapshot};
 use crate::ui::pin::Pin;
 use crate::ui::popup::{Next, Popup};
 use crate::ui::shared::{Request, Shared};
+use crate::update;
 
 const MENU_CAPTURE: usize = 1;
 const MENU_EDIT: usize = 2;
 const MENU_AUTOSTART: usize = 3;
 const MENU_PRINT_SCREEN: usize = 4;
-const MENU_QUIT: usize = 5;
+const MENU_AUTO_UPDATE: usize = 5;
+const MENU_QUIT: usize = 6;
 /// The newest recent image; the others follow.
 const MENU_FIRST_RECENT: usize = 100;
 const RUNNING: &str = "Đang chạy nền. Bấm Win+Shift+S để chụp.";
@@ -131,6 +133,10 @@ impl App {
                 }
             }
             Ok(Some(MENU_PRINT_SCREEN)) => self.toggle_print_screen(window),
+            Ok(Some(MENU_AUTO_UPDATE)) => {
+                self.shared
+                    .change_settings(|s| s.auto_update = !s.auto_update);
+            }
             Ok(Some(MENU_QUIT)) => self.quit(),
             Ok(Some(id)) if id >= MENU_FIRST_RECENT => {
                 let document = self.recent.borrow_mut().take(id - MENU_FIRST_RECENT);
@@ -154,7 +160,8 @@ impl App {
             .enumerate()
             .map(|(i, label)| item(label, MENU_FIRST_RECENT + i, false))
             .collect();
-        let print_screen = self.shared.settings().print_screen;
+        let settings = self.shared.settings();
+        let auto_update = format!("Tự cập nhật (đang dùng bản {})", update::VERSION);
         vec![
             item("Chụp mới\tWin+Shift+S", MENU_CAPTURE, false),
             item("Sửa ảnh từ clipboard", MENU_EDIT, false),
@@ -165,7 +172,8 @@ impl App {
                 MENU_AUTOSTART,
                 autostart::is_enabled(),
             ),
-            item("Dùng phím PrtScn", MENU_PRINT_SCREEN, print_screen),
+            item("Dùng phím PrtScn", MENU_PRINT_SCREEN, settings.print_screen),
+            item(&auto_update, MENU_AUTO_UPDATE, settings.auto_update),
             MenuItem::Separator,
             item("Thoát", MENU_QUIT, false),
         ]
