@@ -1,5 +1,5 @@
 # Phase 02: Popup và xuất ảnh
-Status: code done, waiting for the user's manual check
+Status: done
 
 ## Task 2.1: Lưu PNG
 - Tier: light | Batch: 1

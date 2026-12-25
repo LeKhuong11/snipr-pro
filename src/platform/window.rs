@@ -1,23 +1,24 @@
 //! Creates windows and turns raw messages into safe `Event`s.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::OnceLock;
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::{
-    CreateRectRgn, DeleteObject, InvalidateRect, UpdateWindow, ValidateRect,
+    CreateRectRgn, DeleteObject, InvalidateRect, ScreenToClient, UpdateWindow, ValidateRect,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
-use windows::Win32::UI::Input::KeyboardAndMouse::{
-    ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_ESCAPE, VK_RETURN,
-    VK_SPACE,
-};
+use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::Shell::HDROP;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{PCWSTR, Result, w};
+use windows::core::{BOOL, PCWSTR, Result, w};
 
+use super::dragdrop::Dropped;
+use super::tray::create_icon;
 use crate::geometry::{Point, Rect};
 
 /// Sent by the tray icon; the mouse message is in `lParam`.
@@ -26,13 +27,24 @@ pub(super) const WM_TRAY: u32 = WM_APP + 1;
 const WM_LAUNCHED_AGAIN: u32 = WM_APP + 2;
 const WM_POPUP_CLOSED: u32 = WM_APP + 3;
 const HIDDEN_CLASS: PCWSTR = w!("SniprPro.Hidden");
+const EDITOR_CLASS: PCWSTR = w!("SniprPro.Editor");
+const WM_EDITORS_CHANGED: u32 = WM_APP + 4;
+const WM_DEACTIVATED: u32 = WM_APP + 5;
 const TIMER_ID: usize = 1;
+const DEFAULT_DPI: f32 = 96.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Key {
     Escape,
     Enter,
     Space,
+    Delete,
+    Left,
+    Right,
+    Up,
+    Down,
+    Home,
+    End,
     Char(char),
 }
 
@@ -45,6 +57,23 @@ pub enum Event {
     RightUp,
     KeyDown(Key),
     KeyUp(Key),
+    /// One UTF-16 unit of typed text, control characters included.
+    Typed(u16),
+    /// Replaces the second `LeftDown` of a double click. Sent only to editors.
+    DoubleClick(Point),
+    /// Wheel notches; positive means up or left.
+    Wheel {
+        at: Point,
+        dx: f32,
+        dy: f32,
+    },
+    /// The window has a new size or display scaling.
+    Resized,
+    Dropped(Dropped),
+    /// The user switched to another window.
+    Deactivated,
+    /// The user wants to close the window; it stays until its owner drops it.
+    Close,
     CaptureHotkey,
     /// The user started the app while it was already running.
     LaunchedAgain,
@@ -53,6 +82,8 @@ pub enum Event {
     Timer,
     /// The popup is done and can be destroyed.
     PopupClosed(WindowRef),
+    /// An editor was closed, or one should be opened.
+    EditorsChanged,
     TrayClick,
     TrayMenu,
     /// Explorer restarted: tray icons must be added again.
@@ -67,9 +98,22 @@ pub enum Kind {
     Overlay,
     /// Topmost with a transparent background; never takes keyboard focus.
     Popup,
+    /// A normal window with a title bar that accepts dropped files.
+    Editor,
 }
 
-type Handler = RefCell<Box<dyn FnMut(WindowRef, Event)>>;
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Cursor {
+    Arrow,
+    Cross,
+    Text,
+}
+
+struct Shared {
+    handler: RefCell<Box<dyn FnMut(WindowRef, Event)>>,
+    /// Smallest size inside the frame, at 100% scaling.
+    min_size: Cell<(i32, i32)>,
+}
 
 /// A borrowed window handle, passed to event handlers.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -139,6 +183,42 @@ impl WindowRef {
         self.focus();
     }
 
+    pub fn post_editors_changed(self) {
+        // SAFETY: a stale handle only makes the call fail.
+        let _ = unsafe { PostMessageW(Some(self.0), WM_EDITORS_CHANGED, WPARAM(0), LPARAM(0)) };
+    }
+
+    /// Size inside the window frame.
+    pub fn inner_size(self) -> (i32, i32) {
+        let mut area = RECT::default();
+        // SAFETY: `area` is a valid out pointer.
+        let _ = unsafe { GetClientRect(self.0, &mut area) };
+        (area.right, area.bottom)
+    }
+
+    /// 1.0 at 100% display scaling.
+    pub fn scale(self) -> f32 {
+        // SAFETY: a stale handle returns 0.
+        match unsafe { GetDpiForWindow(self.0) } {
+            0 => 1.0,
+            dpi => dpi as f32 / DEFAULT_DPI,
+        }
+    }
+
+    pub fn use_dark_title_bar(self, dark: bool) {
+        let dark = BOOL::from(dark);
+        // SAFETY: the value is a BOOL passed with its size. Windows versions that
+        // do not know the attribute only return an error.
+        let _ = unsafe {
+            DwmSetWindowAttribute(
+                self.0,
+                DWMWA_USE_IMMERSIVE_DARK_MODE,
+                (&raw const dark).cast(),
+                size_of::<BOOL>() as u32,
+            )
+        };
+    }
+
     pub fn focus(self) {
         // SAFETY: a stale handle only makes the call fail.
         let _ = unsafe { SetForegroundWindow(self.0) };
@@ -148,7 +228,7 @@ impl WindowRef {
 /// Owns a window and its event handler; destroys the window on drop.
 pub struct Window {
     handle: WindowRef,
-    _handler: Rc<Handler>,
+    shared: Rc<Shared>,
 }
 
 impl Window {
@@ -157,37 +237,61 @@ impl Window {
         area: Rect,
         handler: impl FnMut(WindowRef, Event) + 'static,
     ) -> Result<Self> {
-        let (class, cursor, ex_style) = match kind {
-            Kind::Hidden => (HIDDEN_CLASS, IDC_ARROW, WS_EX_TOOLWINDOW),
+        let (class, cursor, style, ex_style) = match kind {
+            Kind::Hidden => (HIDDEN_CLASS, IDC_ARROW, WS_POPUP, WS_EX_TOOLWINDOW),
             Kind::Overlay => (
                 w!("SniprPro.Overlay"),
                 IDC_CROSS,
+                WS_POPUP,
                 WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
             ),
             Kind::Popup => (
                 w!("SniprPro.Popup"),
                 IDC_HAND,
+                WS_POPUP,
                 WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
             ),
+            Kind::Editor => (
+                EDITOR_CLASS,
+                IDC_ARROW,
+                WS_OVERLAPPEDWINDOW,
+                WS_EX_ACCEPTFILES,
+            ),
         };
-        let handler: Rc<Handler> = Rc::new(RefCell::new(Box::new(handler)));
+        let shared = Rc::new(Shared {
+            handler: RefCell::new(Box::new(handler)),
+            min_size: Cell::default(),
+        });
         // SAFETY: `window_proc` matches WNDPROC. The user-data pointer stays valid
         // because `Window` keeps the Rc until after it clears the pointer in `drop`.
         let hwnd = unsafe {
             let instance = GetModuleHandleW(None)?.into();
             // Registering an existing class fails, which is fine: it is identical.
-            RegisterClassW(&WNDCLASSW {
-                lpfnWndProc: Some(window_proc),
-                hInstance: instance,
-                hCursor: LoadCursorW(None, cursor)?,
-                lpszClassName: class,
-                ..Default::default()
-            });
+            if kind != Kind::Editor {
+                RegisterClassW(&WNDCLASSW {
+                    lpfnWndProc: Some(window_proc),
+                    hInstance: instance,
+                    hCursor: LoadCursorW(None, cursor)?,
+                    lpszClassName: class,
+                    ..Default::default()
+                });
+            } else if GetClassInfoW(Some(instance), class, &mut WNDCLASSW::default()).is_err() {
+                RegisterClassW(&WNDCLASSW {
+                    style: CS_DBLCLKS,
+                    lpfnWndProc: Some(window_proc),
+                    hInstance: instance,
+                    // The class keeps the icon until the process ends.
+                    hIcon: create_icon()?,
+                    // No cursor: editors set their own while the mouse moves.
+                    lpszClassName: class,
+                    ..Default::default()
+                });
+            }
             let hwnd = CreateWindowExW(
                 ex_style,
                 class,
                 w!("Snipr Pro"),
-                WS_POPUP,
+                style,
                 area.left,
                 area.top,
                 area.width(),
@@ -197,7 +301,7 @@ impl Window {
                 Some(instance),
                 None,
             )?;
-            SetWindowLongPtrW(hwnd, GWLP_USERDATA, Rc::as_ptr(&handler) as isize);
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, Rc::as_ptr(&shared) as isize);
             if kind == Kind::Popup {
                 make_transparent(hwnd)?;
             }
@@ -205,8 +309,13 @@ impl Window {
         };
         Ok(Self {
             handle: WindowRef(hwnd),
-            _handler: handler,
+            shared,
         })
+    }
+
+    /// The user cannot make the window smaller than this; sizes at 100% scaling.
+    pub fn set_min_size(&self, width: i32, height: i32) {
+        self.shared.min_size.set((width, height));
     }
 
     pub fn handle(&self) -> WindowRef {
@@ -299,6 +408,29 @@ pub fn cursor_position() -> Result<Point> {
     Ok(Point { x: p.x, y: p.y })
 }
 
+pub fn set_cursor(cursor: Cursor) {
+    let name = match cursor {
+        Cursor::Arrow => IDC_ARROW,
+        Cursor::Cross => IDC_CROSS,
+        Cursor::Text => IDC_IBEAM,
+    };
+    // SAFETY: system cursors are shared and never freed.
+    unsafe { SetCursor(LoadCursorW(None, name).ok()) };
+}
+
+fn is_down(key: VIRTUAL_KEY) -> bool {
+    // SAFETY: a plain query. The sign bit means "down".
+    unsafe { GetKeyState(key.0.into()) < 0 }
+}
+
+pub fn ctrl_is_down() -> bool {
+    is_down(VK_CONTROL)
+}
+
+pub fn shift_is_down() -> bool {
+    is_down(VK_SHIFT)
+}
+
 fn taskbar_created_message() -> u32 {
     static ID: OnceLock<u32> = OnceLock::new();
     // SAFETY: the name is a valid literal.
@@ -311,6 +443,13 @@ fn key_from(wparam: WPARAM) -> Option<Key> {
         c if c == VK_ESCAPE.0 => Some(Key::Escape),
         c if c == VK_RETURN.0 => Some(Key::Enter),
         c if c == VK_SPACE.0 => Some(Key::Space),
+        c if c == VK_DELETE.0 => Some(Key::Delete),
+        c if c == VK_LEFT.0 => Some(Key::Left),
+        c if c == VK_RIGHT.0 => Some(Key::Right),
+        c if c == VK_UP.0 => Some(Key::Up),
+        c if c == VK_DOWN.0 => Some(Key::Down),
+        c if c == VK_HOME.0 => Some(Key::Home),
+        c if c == VK_END.0 => Some(Key::End),
         // Virtual-key codes of A-Z are their ASCII capitals.
         0x41..=0x5A => char::from_u32(code.into()).map(Key::Char),
         _ => None,
@@ -325,8 +464,31 @@ fn point_from(lparam: LPARAM) -> Point {
     }
 }
 
-fn to_event(msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Event> {
+/// Wheel messages carry screen coordinates.
+fn wheel(hwnd: HWND, wparam: WPARAM, lparam: LPARAM, horizontal: bool) -> Event {
+    let Point { x, y } = point_from(lparam);
+    let mut at = POINT { x, y };
+    // SAFETY: `at` is a valid in/out pointer.
+    let _ = unsafe { ScreenToClient(hwnd, &mut at) };
+    let notches = f32::from((wparam.0 >> 16) as i16) / WHEEL_DELTA as f32;
+    Event::Wheel {
+        at: Point { x: at.x, y: at.y },
+        // A positive horizontal wheel means right.
+        dx: if horizontal { -notches } else { 0.0 },
+        dy: if horizontal { 0.0 } else { notches },
+    }
+}
+
+fn to_event(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Event> {
     match msg {
+        WM_LBUTTONDBLCLK => Some(Event::DoubleClick(point_from(lparam))),
+        WM_CHAR => Some(Event::Typed(wparam.0 as u16)),
+        WM_MOUSEWHEEL | WM_MOUSEHWHEEL => Some(wheel(hwnd, wparam, lparam, msg == WM_MOUSEHWHEEL)),
+        WM_SIZE | WM_DPICHANGED => Some(Event::Resized),
+        WM_DROPFILES => Some(Event::Dropped(Dropped(HDROP(wparam.0 as _)))),
+        WM_DEACTIVATED => Some(Event::Deactivated),
+        WM_CLOSE => Some(Event::Close),
+        WM_EDITORS_CHANGED => Some(Event::EditorsChanged),
         WM_PAINT => Some(Event::Paint),
         WM_MOUSEMOVE => Some(Event::MouseMove(point_from(lparam))),
         WM_LBUTTONDOWN => Some(Event::LeftDown(point_from(lparam))),
@@ -353,17 +515,37 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
     // SAFETY: user data is either 0 or a pointer to the handler that the owning
     // `Window` keeps alive; the extra strong count covers this call.
     unsafe {
-        let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const Handler;
-        if !ptr.is_null()
-            && let Some(event) = to_event(msg, wparam, lparam)
-        {
-            Rc::increment_strong_count(ptr);
-            let handler = Rc::from_raw(ptr);
+        let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *const Shared;
+        if ptr.is_null() {
+            return DefWindowProcW(hwnd, msg, wparam, lparam);
+        }
+        Rc::increment_strong_count(ptr);
+        let shared = Rc::from_raw(ptr);
+        match msg {
+            WM_GETMINMAXINFO => {
+                let limits = &mut *(lparam.0 as *mut MINMAXINFO);
+                limits.ptMinTrackSize = min_outer_size(hwnd, shared.min_size.get());
+                return LRESULT(0);
+            }
+            WM_ACTIVATE if wparam.0 as u32 & 0xFFFF == WA_INACTIVE => {
+                // Posted, so slow work does not hold up the window that takes over,
+                // such as the capture overlay.
+                let _ = PostMessageW(Some(hwnd), WM_DEACTIVATED, WPARAM(0), LPARAM(0));
+            }
+            WM_DPICHANGED => {
+                // Windows suggests where the window should be at the new scaling.
+                let r = Rect::from(*(lparam.0 as *const RECT));
+                let flags = SWP_NOZORDER | SWP_NOACTIVATE;
+                let _ = SetWindowPos(hwnd, None, r.left, r.top, r.width(), r.height(), flags);
+            }
+            _ => {}
+        }
+        if let Some(event) = to_event(hwnd, msg, wparam, lparam) {
             // Already borrowed means a nested message: use the default handling.
-            if let Ok(mut handle) = handler.try_borrow_mut() {
+            if let Ok(mut handle) = shared.handler.try_borrow_mut() {
                 match event {
                     // Keep receiving the mouse when a drag leaves the window.
-                    Event::LeftDown(_) => {
+                    Event::LeftDown(_) | Event::DoubleClick(_) => {
                         SetCapture(hwnd);
                     }
                     Event::LeftUp(_) => {
@@ -377,7 +559,33 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPA
                 }
                 return LRESULT(0);
             }
+            if event == Event::Close {
+                // The default would destroy a window that `Window` still owns.
+                return LRESULT(0);
+            }
         }
         DefWindowProcW(hwnd, msg, wparam, lparam)
+    }
+}
+
+/// The smallest window whose inside is `inner`, given at 100% scaling.
+fn min_outer_size(hwnd: HWND, inner: (i32, i32)) -> POINT {
+    let scale = WindowRef(hwnd).scale();
+    let px = |size: i32| (size as f32 * scale).round() as i32;
+    let mut outer = RECT {
+        right: px(inner.0),
+        bottom: px(inner.1),
+        ..Default::default()
+    };
+    // SAFETY: `outer` is a valid in/out pointer.
+    unsafe {
+        let style = WINDOW_STYLE(GetWindowLongPtrW(hwnd, GWL_STYLE) as u32);
+        let ex_style = WINDOW_EX_STYLE(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32);
+        let dpi = (scale * DEFAULT_DPI) as u32;
+        let _ = AdjustWindowRectExForDpi(&mut outer, style, false, ex_style, dpi);
+    }
+    POINT {
+        x: outer.right - outer.left,
+        y: outer.bottom - outer.top,
     }
 }

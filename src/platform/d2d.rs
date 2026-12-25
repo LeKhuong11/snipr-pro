@@ -1,12 +1,18 @@
 //! A small safe drawing layer over Direct2D and DirectWrite.
 //! One drawing unit is one physical pixel.
 
+use std::ops::Range;
+
 use windows::Win32::Foundation::D2DERR_RECREATE_TARGET;
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::DirectWrite::*;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
-use windows::core::{Result, w};
+use windows::Win32::Graphics::Imaging::{
+    CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICImagingFactory,
+};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+use windows::core::{BOOL, Result, w};
 use windows_numerics::{Matrix3x2, Vector2};
 
 use super::window::WindowRef;
@@ -100,9 +106,111 @@ impl Graphics {
                 },
             )?
         };
+        self.wrap((*target).clone(), Some(target))
+    }
+
+    fn wrap(
+        &self,
+        target: ID2D1RenderTarget,
+        window: Option<ID2D1HwndRenderTarget>,
+    ) -> Result<Canvas> {
+        // SAFETY: the properties live through the call.
+        let round = unsafe {
+            self.d2d.CreateStrokeStyle(
+                &D2D1_STROKE_STYLE_PROPERTIES {
+                    startCap: D2D1_CAP_STYLE_ROUND,
+                    endCap: D2D1_CAP_STYLE_ROUND,
+                    dashCap: D2D1_CAP_STYLE_ROUND,
+                    lineJoin: D2D1_LINE_JOIN_ROUND,
+                    miterLimit: 1.0,
+                    dashStyle: D2D1_DASH_STYLE_SOLID,
+                    dashOffset: 0.0,
+                },
+                None,
+            )?
+        };
         Ok(Canvas {
             target,
+            window,
+            d2d: self.d2d.clone(),
             dwrite: self.dwrite.clone(),
+            round,
+        })
+    }
+
+    /// Returns a copy of `image` with something drawn on top.
+    pub fn draw_on(
+        &self,
+        image: &Image,
+        draw: impl FnOnce(&Canvas) -> Result<()>,
+    ) -> Result<Image> {
+        let (width, height) = (image.width as u32, image.height as u32);
+        // SAFETY: COM was initialized by `process::init`. Every buffer matches the
+        // size and stride given with it.
+        unsafe {
+            let wic: IWICImagingFactory =
+                CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+            let bitmap = wic.CreateBitmapFromMemory(
+                width,
+                height,
+                &GUID_WICPixelFormat32bppPBGRA,
+                image.stride() as u32,
+                &image.pixels,
+            )?;
+            let target = self.d2d.CreateWicBitmapRenderTarget(
+                &bitmap,
+                &D2D1_RENDER_TARGET_PROPERTIES {
+                    pixelFormat: bgra(D2D1_ALPHA_MODE_PREMULTIPLIED),
+                    dpiX: DPI,
+                    dpiY: DPI,
+                    ..Default::default()
+                },
+            )?;
+            // ClearType has colored edges, which show when the image is scaled.
+            target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+            let canvas = self.wrap(target, None)?;
+            canvas.begin();
+            let drawn = draw(&canvas);
+            let frame = canvas.end();
+            drawn?;
+            if let Frame::DeviceLost = frame? {
+                return Err(D2DERR_RECREATE_TARGET.into());
+            }
+            let mut pixels = vec![0; image.pixels.len()];
+            bitmap.CopyPixels(std::ptr::null(), image.stride() as u32, &mut pixels)?;
+            Ok(Image {
+                width: image.width,
+                height: image.height,
+                pixels,
+            })
+        }
+    }
+
+    pub fn text(&self, text: &str, size: f32) -> Result<Text> {
+        layout(&self.dwrite, text, size)
+    }
+}
+
+fn layout(dwrite: &IDWriteFactory, text: &str, size: f32) -> Result<Text> {
+    let utf16: Vec<u16> = text.encode_utf16().collect();
+    // SAFETY: every pointer argument outlives its call.
+    unsafe {
+        let format = dwrite.CreateTextFormat(
+            w!("Segoe UI"),
+            None,
+            DWRITE_FONT_WEIGHT_NORMAL,
+            DWRITE_FONT_STYLE_NORMAL,
+            DWRITE_FONT_STRETCH_NORMAL,
+            size,
+            w!(""),
+        )?;
+        let layout = dwrite.CreateTextLayout(&utf16, &format, f32::MAX, f32::MAX)?;
+        let mut metrics = DWRITE_TEXT_METRICS::default();
+        layout.GetMetrics(&mut metrics)?;
+        Ok(Text {
+            layout,
+            width: metrics.widthIncludingTrailingWhitespace.ceil() as i32,
+            height: metrics.height.ceil() as i32,
         })
     }
 }
@@ -124,6 +232,62 @@ pub struct Text {
     pub height: i32,
 }
 
+impl Text {
+    /// Where the cursor goes before the UTF-16 unit at `offset`: a thin box
+    /// relative to the text's top-left corner.
+    pub fn cursor(&self, offset: usize) -> Rect {
+        let (mut x, mut y) = (0.0, 0.0);
+        let mut line = DWRITE_HIT_TEST_METRICS::default();
+        // SAFETY: every out pointer is valid.
+        let _ = unsafe {
+            self.layout
+                .HitTestTextPosition(offset as u32, false, &mut x, &mut y, &mut line)
+        };
+        let (x, y) = (x.round() as i32, y.round() as i32);
+        Rect::new(x, y, x, y + line.height.round() as i32)
+    }
+
+    /// The UTF-16 offset nearest to a point relative to the text's corner.
+    pub fn offset_at(&self, p: Point) -> usize {
+        let (mut trailing, mut inside) = (BOOL::default(), BOOL::default());
+        let mut hit = DWRITE_HIT_TEST_METRICS::default();
+        // SAFETY: every out pointer is valid.
+        let _ = unsafe {
+            self.layout
+                .HitTestPoint(p.x as f32, p.y as f32, &mut trailing, &mut inside, &mut hit)
+        };
+        let after = if trailing.as_bool() { hit.length } else { 0 };
+        (hit.textPosition + after) as usize
+    }
+
+    /// Boxes around the given UTF-16 range, one or more per line.
+    pub fn selection(&self, range: Range<usize>) -> Vec<Rect> {
+        let (start, length) = (range.start as u32, range.len() as u32);
+        let mut count = 0;
+        // SAFETY: the first call only counts; the second fills that many entries.
+        unsafe {
+            let _ = self
+                .layout
+                .HitTestTextRange(start, length, 0.0, 0.0, None, &mut count);
+            let mut boxes = vec![DWRITE_HIT_TEST_METRICS::default(); count as usize];
+            let _ =
+                self.layout
+                    .HitTestTextRange(start, length, 0.0, 0.0, Some(&mut boxes), &mut count);
+            boxes
+                .iter()
+                .map(|b| {
+                    Rect::new(
+                        b.left as i32,
+                        b.top as i32,
+                        (b.left + b.width).ceil() as i32,
+                        (b.top + b.height).ceil() as i32,
+                    )
+                })
+                .collect()
+        }
+    }
+}
+
 pub enum Frame {
     Shown,
     /// The graphics device was lost: create the canvas and textures again.
@@ -131,8 +295,12 @@ pub enum Frame {
 }
 
 pub struct Canvas {
-    target: ID2D1HwndRenderTarget,
+    target: ID2D1RenderTarget,
+    /// The same target when it draws into a window.
+    window: Option<ID2D1HwndRenderTarget>,
+    d2d: ID2D1Factory,
     dwrite: IDWriteFactory,
+    round: ID2D1StrokeStyle,
 }
 
 // SAFETY (all blocks below): the interfaces are valid for the life of `self`, every
@@ -162,29 +330,7 @@ impl Canvas {
     }
 
     pub fn text(&self, text: &str, size: f32) -> Result<Text> {
-        let utf16: Vec<u16> = text.encode_utf16().collect();
-        // SAFETY: see the note on this impl.
-        unsafe {
-            let format = self.dwrite.CreateTextFormat(
-                w!("Segoe UI"),
-                None,
-                DWRITE_FONT_WEIGHT_NORMAL,
-                DWRITE_FONT_STYLE_NORMAL,
-                DWRITE_FONT_STRETCH_NORMAL,
-                size,
-                w!(""),
-            )?;
-            let layout = self
-                .dwrite
-                .CreateTextLayout(&utf16, &format, f32::MAX, f32::MAX)?;
-            let mut metrics = DWRITE_TEXT_METRICS::default();
-            layout.GetMetrics(&mut metrics)?;
-            Ok(Text {
-                layout,
-                width: metrics.width.ceil() as i32,
-                height: metrics.height.ceil() as i32,
-            })
-        }
+        layout(&self.dwrite, text, size)
     }
 
     pub fn begin(&self) {
@@ -198,13 +344,45 @@ impl Canvas {
         unsafe { self.target.Clear(None) };
     }
 
-    /// Moves everything drawn from now on `dx` pixels to the right.
-    pub fn shift_right(&self, dx: i32) {
+    /// Scales everything drawn from now on by `zoom`, then moves it by `x`, `y`.
+    pub fn place(&self, zoom: f32, x: f32, y: f32) {
+        let transform = Matrix3x2 {
+            m11: zoom,
+            m12: 0.0,
+            m21: 0.0,
+            m22: zoom,
+            m31: x,
+            m32: y,
+        };
+        // SAFETY: see the note on this impl.
+        unsafe { self.target.SetTransform(&transform) };
+    }
+
+    /// Hides whatever is drawn outside `area` until `unclip`.
+    pub fn clip(&self, area: Rect) {
         // SAFETY: see the note on this impl.
         unsafe {
             self.target
-                .SetTransform(&Matrix3x2::translation(dx as f32, 0.0))
+                .PushAxisAlignedClip(&rect_f(area), D2D1_ANTIALIAS_MODE_ALIASED)
         };
+    }
+
+    pub fn unclip(&self) {
+        // SAFETY: see the note on this impl.
+        unsafe { self.target.PopAxisAlignedClip() };
+    }
+
+    /// Call when the window changed size.
+    pub fn resize(&self, width: i32, height: i32) -> Result<()> {
+        let size = D2D_SIZE_U {
+            width: width as u32,
+            height: height as u32,
+        };
+        match &self.window {
+            // SAFETY: see the note on this impl.
+            Some(window) => unsafe { window.Resize(&size) },
+            None => Ok(()),
+        }
     }
 
     pub fn end(&self) -> Result<Frame> {
@@ -335,6 +513,119 @@ impl Canvas {
         Ok(())
     }
 
+    pub fn fill_ellipse(&self, area: Rect, color: Color) -> Result<()> {
+        // SAFETY: see the note on this impl.
+        unsafe {
+            self.target
+                .FillEllipse(&ellipse_in(area), &self.brush(color)?)
+        };
+        Ok(())
+    }
+
+    /// An ellipse whose stroke is centered on the edge of `area`.
+    pub fn stroke_ellipse(&self, area: Rect, width: f32, color: Color) -> Result<()> {
+        // SAFETY: see the note on this impl.
+        unsafe {
+            self.target
+                .DrawEllipse(&ellipse_in(area), &self.brush(color)?, width, None)
+        };
+        Ok(())
+    }
+
+    /// A box whose stroke is centered on the edge of `area`.
+    pub fn stroke_rounded(&self, area: Rect, radius: f32, width: f32, color: Color) -> Result<()> {
+        let shape = D2D1_ROUNDED_RECT {
+            rect: rect_f(area),
+            radiusX: radius,
+            radiusY: radius,
+        };
+        // SAFETY: see the note on this impl.
+        unsafe {
+            self.target
+                .DrawRoundedRectangle(&shape, &self.brush(color)?, width, None)
+        };
+        Ok(())
+    }
+
+    /// Straight lines through `points`, with round ends and corners.
+    pub fn stroke_path(&self, points: &[(f32, f32)], width: f32, color: Color) -> Result<()> {
+        let path = self.path(points, false, |sink, rest| {
+            // SAFETY: see the note on this impl.
+            unsafe { sink.AddLines(rest) }
+        })?;
+        self.stroke(&path, width, color)
+    }
+
+    /// A smooth curve that follows `points`: it passes through the middle of
+    /// each pair and bends at the points themselves.
+    pub fn stroke_smooth(&self, points: &[Point], width: f32, color: Color) -> Result<()> {
+        let points: Vec<_> = points.iter().map(|p| (p.x as f32, p.y as f32)).collect();
+        let path = self.path(&points, false, |sink, rest| {
+            for (i, &bend) in rest.iter().enumerate() {
+                let end = rest.get(i + 1).map_or(bend, |next| Vector2 {
+                    x: (bend.x + next.x) / 2.0,
+                    y: (bend.y + next.y) / 2.0,
+                });
+                let curve = D2D1_QUADRATIC_BEZIER_SEGMENT {
+                    point1: bend,
+                    point2: end,
+                };
+                // SAFETY: see the note on this impl.
+                unsafe { sink.AddQuadraticBezier(&curve) };
+            }
+        })?;
+        self.stroke(&path, width, color)
+    }
+
+    pub fn fill_polygon(&self, points: &[(f32, f32)], color: Color) -> Result<()> {
+        let path = self.path(points, true, |sink, rest| {
+            // SAFETY: see the note on this impl.
+            unsafe { sink.AddLines(rest) }
+        })?;
+        // SAFETY: see the note on this impl.
+        unsafe { self.target.FillGeometry(&path, &self.brush(color)?, None) };
+        Ok(())
+    }
+
+    fn stroke(&self, path: &ID2D1PathGeometry, width: f32, color: Color) -> Result<()> {
+        // SAFETY: see the note on this impl.
+        unsafe {
+            self.target
+                .DrawGeometry(path, &self.brush(color)?, width, &self.round)
+        };
+        Ok(())
+    }
+
+    /// `add` gets every point after the first. A single point becomes a dot.
+    fn path(
+        &self,
+        points: &[(f32, f32)],
+        filled: bool,
+        add: impl FnOnce(&ID2D1GeometrySink, &[Vector2]),
+    ) -> Result<ID2D1PathGeometry> {
+        let points: Vec<_> = points.iter().map(|&(x, y)| Vector2 { x, y }).collect();
+        let first = points.first().copied().unwrap_or_default();
+        let rest = match points.get(1..) {
+            Some(rest) if !rest.is_empty() => rest,
+            _ => &[first],
+        };
+        let (begin, end) = if filled {
+            (D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED)
+        } else {
+            (D2D1_FIGURE_BEGIN_HOLLOW, D2D1_FIGURE_END_OPEN)
+        };
+        // SAFETY: see the note on this impl.
+        unsafe {
+            let path = self.d2d.CreatePathGeometry()?;
+            let sink = path.Open()?;
+            sink.BeginFigure(first, begin);
+            add(&sink, rest);
+            sink.EndFigure(end);
+            sink.Close()?;
+            Ok(path)
+        }
+    }
+
     pub fn outline_circle(
         &self,
         center: Point,
@@ -368,6 +659,18 @@ fn vector(p: Point) -> Vector2 {
     Vector2 {
         x: p.x as f32,
         y: p.y as f32,
+    }
+}
+
+fn ellipse_in(area: Rect) -> D2D1_ELLIPSE {
+    let (radius_x, radius_y) = (area.width() as f32 / 2.0, area.height() as f32 / 2.0);
+    D2D1_ELLIPSE {
+        point: Vector2 {
+            x: area.left as f32 + radius_x,
+            y: area.top as f32 + radius_y,
+        },
+        radiusX: radius_x,
+        radiusY: radius_y,
     }
 }
 

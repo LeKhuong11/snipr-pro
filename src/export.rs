@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use crate::image::Image;
+use crate::platform::window::WindowRef;
 use crate::platform::{Result, dialog, png, process};
 
 /// Default name for a new file, from the current local time.
@@ -11,8 +12,8 @@ pub fn file_name() -> String {
 }
 
 /// Asks where to save. Returns `false` when the user cancels.
-pub fn save_as(image: &Image) -> Result<bool> {
-    match dialog::ask_save_path(&file_name())? {
+pub fn save_as(owner: Option<WindowRef>, image: &Image) -> Result<bool> {
+    match dialog::ask_save_path(owner, &file_name())? {
         Some(path) => save(&path, image).map(|()| true),
         None => Ok(false),
     }
@@ -30,8 +31,7 @@ mod tests {
 
     #[test]
     fn overwriting_a_larger_file_leaves_nothing_behind() {
-        // Also initializes COM for this thread; DPI may already be set.
-        let _ = process::init();
+        process::init_com();
         let image = Image {
             width: 2,
             height: 2,

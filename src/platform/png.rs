@@ -49,12 +49,10 @@ pub fn encode(image: &Image) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows::Win32::System::Ole::OleInitialize;
 
     #[test]
     fn encodes_a_complete_png() {
-        // SAFETY: plain COM setup for the test thread.
-        let _ = unsafe { OleInitialize(None) };
+        crate::platform::process::init_com();
         let image = Image {
             width: 3,
             height: 2,

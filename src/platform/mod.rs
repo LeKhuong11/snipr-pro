@@ -3,6 +3,7 @@
 pub mod capture;
 pub mod clipboard;
 pub mod d2d;
+pub mod decode;
 pub mod desktop;
 pub mod dialog;
 pub mod dragdrop;

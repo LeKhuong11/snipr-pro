@@ -1,0 +1,196 @@
+//! An image being edited: its annotations, crop and undo history.
+
+use std::rc::Rc;
+
+use crate::annotation::{Annotation, Shape};
+use crate::geometry::{Point, Rect};
+use crate::image::Image;
+
+/// Everything an undo step restores.
+#[derive(Clone, PartialEq)]
+pub struct Edits {
+    pub annotations: Vec<Annotation>,
+    /// The part of the image to keep. The rest is only cut off on export, so
+    /// cropping can be undone.
+    pub crop: Rect,
+}
+
+pub struct Document {
+    pub image: Rc<Image>,
+    edits: Edits,
+    undo: Vec<Edits>,
+    redo: Vec<Edits>,
+}
+
+impl Document {
+    pub fn new(image: Rc<Image>) -> Self {
+        Self {
+            edits: Edits {
+                annotations: Vec::new(),
+                crop: image.bounds(),
+            },
+            image,
+            undo: Vec::new(),
+            redo: Vec::new(),
+        }
+    }
+
+    pub fn edits(&self) -> &Edits {
+        &self.edits
+    }
+
+    pub fn annotations(&self) -> &[Annotation] {
+        &self.edits.annotations
+    }
+
+    pub fn crop(&self) -> Rect {
+        self.edits.crop
+    }
+
+    /// Applies one undoable change. A change that does nothing is not recorded.
+    pub fn edit(&mut self, change: impl FnOnce(&mut Edits)) {
+        let before = self.edits.clone();
+        change(&mut self.edits);
+        if self.edits != before {
+            self.undo.push(before);
+            self.redo.clear();
+        }
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    pub fn undo(&mut self) {
+        if let Some(earlier) = self.undo.pop() {
+            self.redo.push(std::mem::replace(&mut self.edits, earlier));
+        }
+    }
+
+    pub fn redo(&mut self) {
+        if let Some(later) = self.redo.pop() {
+            self.undo.push(std::mem::replace(&mut self.edits, later));
+        }
+    }
+
+    pub fn next_number(&self) -> u32 {
+        self.annotations()
+            .iter()
+            .filter_map(|a| match a.shape {
+                Shape::Counter(_, n) => Some(n),
+                _ => None,
+            })
+            .max()
+            .map_or(1, |n| n + 1)
+    }
+
+    /// The annotation the user sees at `p`. Redactions are drawn below the rest,
+    /// so they come last.
+    pub fn hit(&self, p: Point, reach: i32) -> Option<usize> {
+        let find = |redactions: bool| {
+            self.annotations()
+                .iter()
+                .rposition(|a| a.is_redaction() == redactions && a.is_hit(p, reach))
+        };
+        find(false).or_else(|| find(true))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::annotation::Redaction;
+
+    fn document() -> Document {
+        Document::new(Rc::new(Image {
+            width: 100,
+            height: 50,
+            pixels: vec![0; 100 * 50 * 4],
+        }))
+    }
+
+    fn counter(n: u32) -> Annotation {
+        Annotation {
+            shape: Shape::Counter(Point { x: 10, y: 10 }, n),
+            color: 0xFF0000,
+            width: 4,
+        }
+    }
+
+    #[test]
+    fn every_kind_of_change_is_undone_and_redone() {
+        let mut d = document();
+        let changes: [fn(&mut Edits); 5] = [
+            |e| e.annotations.push(counter(1)),
+            |e| e.annotations[0] = e.annotations[0].moved(5, 5),
+            |e| e.annotations[0].color = 0x00FF00,
+            |e| e.crop = Rect::new(10, 10, 40, 40),
+            |e| e.annotations.clear(),
+        ];
+        let mut states = vec![d.edits.clone()];
+        for change in changes {
+            d.edit(change);
+            states.push(d.edits.clone());
+        }
+        for state in states.iter().rev().skip(1) {
+            d.undo();
+            assert!(d.edits == *state);
+        }
+        assert!(!d.can_undo());
+        for state in &states[1..] {
+            d.redo();
+            assert!(d.edits == *state);
+        }
+        assert!(!d.can_redo());
+    }
+
+    #[test]
+    fn a_new_change_after_undo_drops_the_redo_branch() {
+        let mut d = document();
+        d.edit(|e| e.annotations.push(counter(1)));
+        d.undo();
+        d.edit(|e| e.annotations.push(counter(5)));
+        assert!(!d.can_redo());
+        d.redo();
+        assert_eq!(d.annotations(), [counter(5)]);
+    }
+
+    #[test]
+    fn a_change_that_does_nothing_is_not_recorded() {
+        let mut d = document();
+        d.edit(|_| {});
+        assert!(!d.can_undo());
+    }
+
+    #[test]
+    fn counting_continues_after_undo() {
+        let mut d = document();
+        assert_eq!(d.next_number(), 1);
+        for _ in 0..2 {
+            let n = d.next_number();
+            d.edit(|e| e.annotations.push(counter(n)));
+        }
+        assert_eq!(d.next_number(), 3);
+        d.undo();
+        assert_eq!(d.next_number(), 2);
+    }
+
+    #[test]
+    fn a_redaction_is_hit_only_where_nothing_else_is() {
+        let mut d = document();
+        let mosaic = Shape::Redact(Rect::new(0, 0, 100, 50), Redaction::Mosaic(1));
+        d.edit(|e| {
+            e.annotations.push(counter(1));
+            e.annotations.push(Annotation {
+                shape: mosaic,
+                ..counter(1)
+            });
+        });
+        assert_eq!(d.hit(Point { x: 10, y: 10 }, 0), Some(0));
+        assert_eq!(d.hit(Point { x: 80, y: 40 }, 0), Some(1));
+    }
+}

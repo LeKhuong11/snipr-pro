@@ -11,6 +11,8 @@ use windows::Win32::UI::HiDpi::{
 use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW};
 use windows::core::{HSTRING, Result, w};
 
+use super::window::WindowRef;
+
 /// Must run before any window exists, so every coordinate is a physical pixel.
 pub fn init() -> Result<()> {
     // SAFETY: plain calls on the main thread, before any window or COM use.
@@ -18,6 +20,13 @@ pub fn init() -> Result<()> {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)?;
         OleInitialize(None)
     }
+}
+
+/// Tests share one process but each runs on its own thread, so only COM is set up.
+#[cfg(test)]
+pub fn init_com() {
+    // SAFETY: a plain call.
+    let _ = unsafe { OleInitialize(None) };
 }
 
 /// Returns `false` when another instance already runs.
@@ -30,10 +39,16 @@ pub fn claim_single_instance() -> Result<bool> {
     }
 }
 
-pub fn show_error(message: &str) {
-    // SAFETY: both strings outlive the call.
+/// With an `owner`, that window does not react until the message is closed.
+pub fn show_error(owner: Option<WindowRef>, message: &str) {
+    // SAFETY: both strings outlive the call; a stale owner only makes it fail.
     unsafe {
-        MessageBoxW(None, &HSTRING::from(message), w!("Snipr Pro"), MB_ICONERROR);
+        MessageBoxW(
+            owner.map(|w| w.0),
+            &HSTRING::from(message),
+            w!("Snipr Pro"),
+            MB_ICONERROR,
+        );
     }
 }
 
@@ -47,8 +62,8 @@ pub fn timestamp() -> String {
     )
 }
 
-/// Whether the user picked dark mode for apps. Light when the setting is missing.
-/// The mode of the taskbar and notifications; apps can be set differently.
+/// Whether the taskbar and notifications are dark, which the user can set apart
+/// from the mode for apps. Light when the setting is missing.
 pub fn uses_dark_theme() -> bool {
     let mut light = 1u32;
     let mut size = size_of::<u32>() as u32;

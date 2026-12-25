@@ -1,19 +1,27 @@
 #![windows_subsystem = "windows"]
 
+mod annotation;
 mod app;
+mod document;
 mod export;
 mod geometry;
 mod image;
 mod platform;
+mod redact;
 mod selection;
 mod temp_files;
+mod text_edit;
 mod ui;
+mod view;
 
 use platform::process;
 
 fn main() {
     if let Err(e) = start() {
-        process::show_error(&format!("Snipr Pro không chạy được.\n{}", e.message()));
+        process::show_error(
+            None,
+            &format!("Snipr Pro không chạy được.\n{}", e.message()),
+        );
     }
 }
 

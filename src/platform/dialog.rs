@@ -8,8 +8,10 @@ use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{FileSaveDialog, IFileSaveDialog, SIGDN_FILESYSPATH};
 use windows::core::{HSTRING, Result, w};
 
-/// Returns `None` when the user cancels.
-pub fn ask_save_path(default_name: &str) -> Result<Option<PathBuf>> {
+use super::window::WindowRef;
+
+/// Returns `None` when the user cancels. The `owner` does not react meanwhile.
+pub fn ask_save_path(owner: Option<WindowRef>, default_name: &str) -> Result<Option<PathBuf>> {
     let png = COMDLG_FILTERSPEC {
         pszName: w!("PNG"),
         pszSpec: w!("*.png"),
@@ -22,7 +24,7 @@ pub fn ask_save_path(default_name: &str) -> Result<Option<PathBuf>> {
         dialog.SetFileTypes(&[png])?;
         dialog.SetDefaultExtension(w!("png"))?;
         dialog.SetFileName(&HSTRING::from(default_name))?;
-        match dialog.Show(None) {
+        match dialog.Show(owner.map(|w| w.0)) {
             Err(e) if e.code() == ERROR_CANCELLED.to_hresult() => return Ok(None),
             shown => shown?,
         }

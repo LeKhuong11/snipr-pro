@@ -1,5 +1,6 @@
 //! The small card in the bottom-right corner after a capture.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use super::scaled;
@@ -19,14 +20,14 @@ const THUMBNAIL_BACK: Color = Color::new(0x808080, 0.15);
 // Sizes at 100% scaling.
 const CARD_WIDTH: i32 = 320;
 const CARD_HEIGHT: i32 = 104;
-const CARD_RADIUS: f32 = 10.0;
+const CARD_RADIUS: f32 = 4.0;
 /// Room around the card for its shadow; also its distance from the screen edge.
 const MARGIN: i32 = 12;
 const PADDING: i32 = 10;
 const THUMBNAIL_WIDTH: i32 = 128;
 const BUTTON_WIDTH: i32 = 64;
 const BUTTON_HEIGHT: i32 = 28;
-const BUTTON_RADIUS: f32 = 5.0;
+const BUTTON_RADIUS: f32 = 3.0;
 const CLOSE_SIZE: i32 = 20;
 const CLOSE_CROSS: i32 = 4;
 /// Swiping at least this far to the right dismisses the card.
@@ -41,8 +42,8 @@ const SMALL_FONT: f32 = 12.0;
 enum Target {
     Save,
     Close,
-    /// Anywhere else on the card: swipe right to dismiss, drag any other way to
-    /// take the image out.
+    /// Anywhere else on the card: click to edit, swipe right to dismiss, drag any
+    /// other way to take the image out.
     Card,
 }
 
@@ -101,7 +102,9 @@ struct State {
     graphics: Rc<Graphics>,
     /// The app's main window, told when this popup is done.
     owner: WindowRef,
-    image: Image,
+    image: Rc<Image>,
+    /// Set when the user clicks the card.
+    wants_edit: Rc<Cell<bool>>,
     title: &'static str,
     layout: Layout,
     theme: &'static Theme,
@@ -117,6 +120,9 @@ struct State {
 
 pub struct Popup {
     window: Window,
+    image: Rc<Image>,
+    wants_edit: Rc<Cell<bool>>,
+    monitor: Monitor,
 }
 
 impl Popup {
@@ -132,10 +138,13 @@ impl Popup {
             monitor.work_area.right - layout.window.right,
             monitor.work_area.bottom - layout.window.bottom,
         );
+        let image = Rc::new(image);
+        let wants_edit = Rc::new(Cell::new(false));
         let mut state = State {
             graphics,
             owner,
-            image,
+            image: image.clone(),
+            wants_edit: wants_edit.clone(),
             title: if copied {
                 "Đã copy"
             } else {
@@ -155,7 +164,19 @@ impl Popup {
         })?;
         window.handle().show_without_focus();
         window.handle().start_timer(VISIBLE_MS);
-        Ok(Self { window })
+        Ok(Self {
+            window,
+            image,
+            wants_edit,
+            monitor: *monitor,
+        })
+    }
+
+    /// The image to open in an editor and where, if the user asked for that.
+    pub fn edit_request(&self) -> Option<(Rc<Image>, Monitor)> {
+        self.wants_edit
+            .get()
+            .then(|| (self.image.clone(), self.monitor))
     }
 
     pub fn is(&self, window: WindowRef) -> bool {
@@ -194,7 +215,11 @@ impl State {
                     match pressed {
                         Some(Target::Save) => self.save(window),
                         Some(Target::Close) => self.close(window),
-                        _ => {}
+                        Some(Target::Card) => {
+                            self.wants_edit.set(true);
+                            self.close(window);
+                        }
+                        None => {}
                     }
                 }
             }
@@ -272,7 +297,7 @@ impl State {
         window.hide();
         // The popup never has focus, and without it the dialog opens behind other apps.
         self.owner.focus();
-        match export::save_as(&self.image) {
+        match export::save_as(None, &self.image) {
             Ok(true) => self.close(window),
             Ok(false) => {
                 window.show_without_focus();
@@ -286,7 +311,7 @@ impl State {
     }
 
     fn fail(&mut self, window: WindowRef, what: &str, reason: &str) {
-        process::show_error(&format!("{what}\n{reason}"));
+        process::show_error(None, &format!("{what}\n{reason}"));
         self.wait_again(window);
     }
 
@@ -319,7 +344,7 @@ impl State {
         };
         canvas.begin();
         canvas.clear();
-        canvas.shift_right(self.slide);
+        canvas.place(1.0, self.slide as f32, 0.0);
         let drawn = self.draw(canvas, texture);
         let frame = canvas.end();
         drawn.and(frame)

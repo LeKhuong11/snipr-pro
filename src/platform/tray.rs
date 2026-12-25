@@ -19,22 +19,10 @@ pub struct Tray {
 
 impl Tray {
     pub fn new(window: WindowRef) -> Result<Self> {
-        let pixels = icon_pixels();
-        // All-zero mask: transparency comes from the alpha channel instead.
-        let mask = [0u8; (ICON_SIZE * ICON_SIZE / 8) as usize];
-        // SAFETY: both buffers match the given size and depth.
-        let icon = unsafe {
-            CreateIcon(
-                None,
-                ICON_SIZE,
-                ICON_SIZE,
-                1,
-                32,
-                mask.as_ptr(),
-                pixels.as_ptr(),
-            )?
+        let tray = Self {
+            window,
+            icon: create_icon()?,
         };
-        let tray = Self { window, icon };
         tray.add();
         Ok(tray)
     }
@@ -105,6 +93,25 @@ fn copy_text(target: &mut [u16], text: &str) {
     let room = target.len() - 1;
     for (slot, unit) in target[..room].iter_mut().zip(text.encode_utf16()) {
         *slot = unit;
+    }
+}
+
+/// The app's icon. The caller owns the handle.
+pub(super) fn create_icon() -> Result<HICON> {
+    let pixels = icon_pixels();
+    // All-zero mask: transparency comes from the alpha channel instead.
+    let mask = [0u8; (ICON_SIZE * ICON_SIZE / 8) as usize];
+    // SAFETY: both buffers match the given size and depth.
+    unsafe {
+        CreateIcon(
+            None,
+            ICON_SIZE,
+            ICON_SIZE,
+            1,
+            32,
+            mask.as_ptr(),
+            pixels.as_ptr(),
+        )
     }
 }
 

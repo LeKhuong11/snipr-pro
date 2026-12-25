@@ -9,6 +9,10 @@ pub struct Theme {
     pub border: Color,
     pub text: Color,
     pub muted: Color,
+    /// Behind the image in an editor.
+    pub backdrop: Color,
+    pub accent: Color,
+    pub accent_soft: Color,
 }
 
 const LIGHT: Theme = Theme {
@@ -17,6 +21,9 @@ const LIGHT: Theme = Theme {
     border: Color::new(0xD9DCE1, 1.0),
     text: Color::new(0x1B1F24, 1.0),
     muted: Color::new(0x6A717C, 1.0),
+    backdrop: Color::new(0xECEEF1, 1.0),
+    accent: Color::new(0x2F6FED, 1.0),
+    accent_soft: Color::new(0xE3ECFF, 1.0),
 };
 
 const DARK: Theme = Theme {
@@ -25,13 +32,16 @@ const DARK: Theme = Theme {
     border: Color::new(0x3A3E46, 1.0),
     text: Color::new(0xECEEF1, 1.0),
     muted: Color::new(0x9AA1AC, 1.0),
+    backdrop: Color::new(0x1B1D21, 1.0),
+    accent: Color::new(0x5B8FF5, 1.0),
+    accent_soft: Color::new(0x2A3A5C, 1.0),
 };
 
 /// The theme Windows uses right now.
 pub fn current() -> &'static Theme {
-    if process::uses_dark_theme() {
-        &DARK
-    } else {
-        &LIGHT
-    }
+    if is_dark() { &DARK } else { &LIGHT }
+}
+
+pub fn is_dark() -> bool {
+    process::uses_dark_theme()
 }
