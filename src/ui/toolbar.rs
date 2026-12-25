@@ -3,38 +3,12 @@
 
 use super::icons::{self, Icon};
 use super::scaled;
-use super::theme::Theme;
+use crate::config::colors::{COLOR_NAMES, COLORS, SWATCH_EDGE, Theme, WHITE};
+use crate::config::layout::annotation::{WIDTH_NAMES, WIDTHS};
+use crate::config::layout::toolbar::*;
 use crate::geometry::{Point, Rect};
 use crate::platform::Result;
 use crate::platform::d2d::{Canvas, Color};
-
-pub const COLORS: [u32; 7] = [
-    0xE53935, 0xFB8C00, 0xFDD835, 0x43A047, 0x1E88E5, 0x212121, 0xFFFFFF,
-];
-const COLOR_NAMES: [&str; 7] = ["Đỏ", "Cam", "Vàng", "Xanh lá", "Xanh dương", "Đen", "Trắng"];
-/// Stroke widths at 100% scaling.
-pub const WIDTHS: [i32; 3] = [2, 4, 7];
-const WIDTH_NAMES: [&str; 3] = ["Nét mảnh", "Nét vừa", "Nét dày"];
-
-// Sizes at 100% scaling.
-pub const TOP_HEIGHT: i32 = 44;
-pub const BOTTOM_HEIGHT: i32 = 40;
-/// Room for every button on the top bar.
-pub const MIN_WIDTH: i32 = 1010;
-const PADDING: i32 = 10;
-const TOOL: i32 = 34;
-const SWATCH: i32 = 26;
-const SWATCH_DOT: i32 = 18;
-const WIDTH_BUTTON: i32 = 30;
-const REDACTION_BUTTON: i32 = 72;
-const ACTION_BUTTON: i32 = 72;
-const GROUP_GAP: i32 = 16;
-const BUTTON_HEIGHT: i32 = 32;
-const ACTION_HEIGHT: i32 = 26;
-const ICON_SIZE: i32 = 18;
-const RADIUS: f32 = 4.0;
-const FONT_SIZE: f32 = 12.0;
-const LABEL_GAP: i32 = 14;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Tool {
@@ -456,10 +430,6 @@ impl Layout {
         canvas.draw_text(&text, at, theme.text)
     }
 }
-
-const WHITE: Color = Color::new(0xFFFFFF, 1.0);
-/// Keeps the white swatch visible on a white bar and the black one on a dark bar.
-const SWATCH_EDGE: Color = Color::new(0x808080, 0.6);
 
 fn centered(area: Rect, size: i32) -> Rect {
     let left = area.left + (area.width() - size) / 2;

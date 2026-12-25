@@ -1,11 +1,7 @@
 //! Zoom and scroll position of an image in a window.
 
+use crate::config::behavior::{EDITOR_MAX_ZOOM, EDITOR_MIN_ZOOM, EDITOR_ZOOM_STEP};
 use crate::geometry::{Point, Rect};
-
-const MIN_ZOOM: f32 = 0.1;
-const MAX_ZOOM: f32 = 8.0;
-/// Zoom change for one notch of the mouse wheel.
-const ZOOM_STEP: f32 = 1.2;
 
 /// window = image * zoom + offset
 #[derive(Clone, Copy, Debug)]
@@ -20,7 +16,7 @@ impl View {
     pub fn fit(content: Rect, room: Rect) -> Self {
         let zoom = (room.width() as f32 / content.width() as f32)
             .min(room.height() as f32 / content.height() as f32)
-            .clamp(MIN_ZOOM, 1.0);
+            .clamp(EDITOR_MIN_ZOOM, 1.0);
         let mut view = Self {
             zoom,
             x: 0.0,
@@ -58,7 +54,8 @@ impl View {
 
     /// Zooms so that the image point below `at` stays below it.
     pub fn zoom_at(&mut self, at: Point, notches: f32) {
-        let mut zoom = (self.zoom * ZOOM_STEP.powf(notches)).clamp(MIN_ZOOM, MAX_ZOOM);
+        let mut zoom =
+            (self.zoom * EDITOR_ZOOM_STEP.powf(notches)).clamp(EDITOR_MIN_ZOOM, EDITOR_MAX_ZOOM);
         // Do not step over 100%, the only zoom that shows the exact pixels.
         if (self.zoom - 1.0) * (zoom - 1.0) < 0.0 {
             zoom = 1.0;
@@ -166,11 +163,11 @@ mod tests {
         view.zoom_at(at, 1.0);
         assert_eq!(view.zoom, 1.0);
         view.zoom_at(at, 99.0);
-        assert_eq!(view.zoom, MAX_ZOOM);
+        assert_eq!(view.zoom, EDITOR_MAX_ZOOM);
         view.zoom_at(at, -99.0);
         assert_eq!(view.zoom, 1.0);
         view.zoom_at(at, -99.0);
-        assert_eq!(view.zoom, MIN_ZOOM);
+        assert_eq!(view.zoom, EDITOR_MIN_ZOOM);
     }
 
     #[test]

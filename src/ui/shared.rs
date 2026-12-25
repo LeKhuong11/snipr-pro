@@ -3,7 +3,8 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use super::toolbar::{COLORS, WIDTHS};
+use crate::config::colors::COLORS;
+use crate::config::layout::annotation::WIDTHS;
 use crate::document::Document;
 use crate::geometry::Point;
 use crate::image::Image;

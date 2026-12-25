@@ -3,10 +3,9 @@
 
 use std::rc::Rc;
 
+use crate::config::behavior::RECENT_LIMIT;
 use crate::document::Document;
 use crate::image::Image;
-
-const LIMIT: usize = 5;
 
 /// Newest first. A document leaves the list while an editor has it open, so new
 /// captures cannot push it out.
@@ -18,7 +17,7 @@ pub struct Recent {
 impl Recent {
     pub fn add(&mut self, document: Document) {
         self.documents.insert(0, document);
-        self.documents.truncate(LIMIT);
+        self.documents.truncate(RECENT_LIMIT);
     }
 
     pub fn take(&mut self, index: usize) -> Option<Document> {

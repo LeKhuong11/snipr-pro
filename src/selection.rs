@@ -1,10 +1,8 @@
 //! What the user is picking on the frozen screen. Pure logic; all coordinates
 //! are pixels of the captured image.
 
+use crate::config::behavior::DRAG_THRESHOLD;
 use crate::geometry::{Point, Rect};
-
-/// Movement below this many pixels counts as a click, not a drag.
-const DRAG_THRESHOLD: i32 = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Input {

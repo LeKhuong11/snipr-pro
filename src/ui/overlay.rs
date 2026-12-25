@@ -4,29 +4,17 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use super::scaled;
+use crate::config::colors::{OVERLAY_ACCENT, OVERLAY_DIM, OVERLAY_LABEL, WHITE};
+use crate::config::layout::overlay::*;
 use crate::geometry::{Point, Rect};
 use crate::image::Image;
 use crate::platform::Result;
-use crate::platform::d2d::{Canvas, Color, Frame, Graphics, Text, Texture};
+use crate::platform::d2d::{Canvas, Frame, Graphics, Text, Texture};
 use crate::platform::desktop::Monitor;
 use crate::platform::window::{Event, Key, Kind, Window, WindowRef, pump_until};
 use crate::selection::{Input, Outcome, Selection};
 
-const DIM: Color = Color::new(0x000000, 0.45);
-const ACCENT: Color = Color::new(0x5B8FF5, 1.0);
-const LABEL: Color = Color::new(0x111827, 0.9);
-const WHITE: Color = Color::new(0xFFFFFF, 1.0);
 const HINT: &str = "Kéo chọn vùng  ·  Bấm chọn cửa sổ  ·  Enter cả màn hình  ·  Space dời khung  ·  C lấy mã màu  ·  Esc hủy";
-
-// Sizes at 100% scaling.
-const FONT_SIZE: f32 = 12.0;
-const LABEL_PADDING: i32 = 6;
-const LABEL_RADIUS: f32 = 4.0;
-const OUTLINE_WIDTH: f32 = 2.0;
-const HINT_MARGIN: i32 = 60;
-const LENS_RADIUS: i32 = 56;
-const LENS_GAP: i32 = 20;
-const LENS_ZOOM: i32 = 8;
 
 /// Loads the graphics driver and fonts ahead of time, which otherwise makes the
 /// first capture several times slower than the rest.
@@ -173,7 +161,7 @@ impl State {
     fn draw(&self, canvas: &Canvas, screen: &Texture) -> Result<()> {
         let bounds = self.snapshot.image.bounds();
         canvas.draw(screen, bounds);
-        canvas.fill(bounds, DIM)?;
+        canvas.fill(bounds, OVERLAY_DIM)?;
 
         let cursor = self.selection.cursor();
         let monitor = self
@@ -191,7 +179,7 @@ impl State {
         };
         if let Some(area) = self.selection.area() {
             canvas.draw(screen, area);
-            canvas.outline(area, OUTLINE_WIDTH * scale, ACCENT)?;
+            canvas.outline(area, OUTLINE_WIDTH * scale, OVERLAY_ACCENT)?;
             draw_size(canvas, area, visible, scale)?;
         }
         draw_hint(canvas, visible, scale)?;
@@ -223,8 +211,8 @@ impl State {
                 center.y + dy + 1,
             )
         };
-        canvas.fill(across(radius, 0), ACCENT)?;
-        canvas.fill(across(0, radius), ACCENT)?;
+        canvas.fill(across(radius, 0), OVERLAY_ACCENT)?;
+        canvas.fill(across(0, radius), OVERLAY_ACCENT)?;
         canvas.outline_circle(center, radius, OUTLINE_WIDTH * scale, WHITE)?;
         label.draw(
             canvas,
@@ -276,7 +264,7 @@ impl Label {
 
     fn draw(&self, canvas: &Canvas, at: Point) -> Result<()> {
         let area = Rect::new(at.x, at.y, at.x + self.width, at.y + self.height);
-        canvas.fill_rounded(area, self.radius, LABEL)?;
+        canvas.fill_rounded(area, self.radius, OVERLAY_LABEL)?;
         let text_at = Point {
             x: at.x + self.padding,
             y: at.y + self.padding / 2,

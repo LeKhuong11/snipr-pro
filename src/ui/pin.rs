@@ -5,30 +5,17 @@ use std::rc::Rc;
 
 use super::scaled;
 use super::shared::Shared;
+use crate::config::behavior::{
+    PIN_MAX_ZOOM, PIN_MIN_OPACITY, PIN_MIN_SIDE, PIN_OPACITY_STEP, PIN_ZOOM_STEP,
+};
+use crate::config::colors::{PIN_CLOSE_BACK, PIN_EDGE, WHITE};
+use crate::config::layout::pin::*;
 use crate::geometry::{Point, Rect};
 use crate::image::Image;
 use crate::platform::Result;
-use crate::platform::d2d::{Canvas, Color, Frame, Graphics, Texture};
+use crate::platform::d2d::{Canvas, Frame, Graphics, Texture};
 use crate::platform::desktop::{self, Monitor};
 use crate::platform::window::{self, Event, Key, Kind, Window, WindowRef};
-
-/// Size change for one notch of the mouse wheel.
-const ZOOM_STEP: f32 = 1.1;
-const MAX_ZOOM: f32 = 4.0;
-/// The longer side never gets shorter than this many pixels.
-const MIN_SIDE: i32 = 64;
-const OPACITY_STEP: f32 = 0.1;
-/// Any lower and a pin could get lost on the screen.
-const MIN_OPACITY: f32 = 0.2;
-
-// Sizes at 100% scaling.
-const CLOSE_SIZE: i32 = 20;
-const CLOSE_GAP: i32 = 6;
-const CLOSE_CROSS: i32 = 4;
-
-const EDGE: Color = Color::new(0x808080, 0.6);
-const CLOSE_BACK: Color = Color::new(0x111827, 0.8);
-const WHITE: Color = Color::new(0xFFFFFF, 1.0);
 
 pub struct Pin {
     _window: Window,
@@ -95,8 +82,8 @@ fn first_area(image: Rect, center: Point, monitor: Option<&Monitor>) -> Rect {
 }
 
 fn zoomed(zoom: f32, notches: f32, image: Rect) -> f32 {
-    let smallest = (MIN_SIDE as f32 / image.width().max(image.height()) as f32).min(1.0);
-    (zoom * ZOOM_STEP.powf(notches)).clamp(smallest, MAX_ZOOM)
+    let smallest = (PIN_MIN_SIDE as f32 / image.width().max(image.height()) as f32).min(1.0);
+    (zoom * PIN_ZOOM_STEP.powf(notches)).clamp(smallest, PIN_MAX_ZOOM)
 }
 
 /// `area` at a new zoom, so that the image point below `mouse` stays below it.
@@ -112,7 +99,7 @@ fn resized(area: Rect, image: Rect, zoom: f32, mouse: Point) -> Rect {
 }
 
 fn faded(opacity: f32, notches: f32) -> f32 {
-    (opacity + notches * OPACITY_STEP).clamp(MIN_OPACITY, 1.0)
+    (opacity + notches * PIN_OPACITY_STEP).clamp(PIN_MIN_OPACITY, 1.0)
 }
 
 struct State {
@@ -204,12 +191,12 @@ impl State {
         let area = Rect::new(0, 0, width, height);
         canvas.draw_scaled(texture, area);
         // Tells the pin apart from a window with the same background.
-        canvas.outline(area.expand(-1), 1.0, EDGE)?;
+        canvas.outline(area.expand(-1), 1.0, PIN_EDGE)?;
         if !self.mouse_inside {
             return Ok(());
         }
         let button = close_button(window);
-        canvas.fill_ellipse(button, CLOSE_BACK)?;
+        canvas.fill_ellipse(button, PIN_CLOSE_BACK)?;
         let Point { x, y } = button.center();
         let scale = window.scale();
         let r = scaled(CLOSE_CROSS, scale);
@@ -257,12 +244,12 @@ mod tests {
 
     #[test]
     fn size_and_opacity_have_limits() {
-        assert_eq!(zoomed(1.0, 99.0, IMAGE), MAX_ZOOM);
-        assert_eq!(zoomed(1.0, -99.0, IMAGE) * 400.0, MIN_SIDE as f32);
+        assert_eq!(zoomed(1.0, 99.0, IMAGE), PIN_MAX_ZOOM);
+        assert_eq!(zoomed(1.0, -99.0, IMAGE) * 400.0, PIN_MIN_SIDE as f32);
         // Tiny images are never forced to grow.
         assert_eq!(zoomed(1.0, -9.0, Rect::new(0, 0, 20, 5)), 1.0);
         assert_eq!(faded(1.0, 5.0), 1.0);
-        assert_eq!(faded(1.0, -50.0), MIN_OPACITY);
+        assert_eq!(faded(1.0, -50.0), PIN_MIN_OPACITY);
     }
 
     #[test]

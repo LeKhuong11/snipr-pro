@@ -5,11 +5,13 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, Result};
 
 use super::window::{WM_TRAY, WindowRef, cursor_position};
+use crate::config::colors::BRAND;
 
 const ICON_ID: u32 = 1;
 const ICON_SIZE: i32 = 32;
 const ICON_CORNER: i32 = 7;
-const ACCENT_BGRA: [u8; 4] = [0xED, 0x6F, 0x2F, 255];
+/// Opaque pixels, blue first.
+const BRAND_BGRA: [u8; 4] = (0xFF00_0000 | BRAND).to_le_bytes();
 const WHITE_BGRA: [u8; 4] = [255; 4];
 
 pub enum MenuItem {
@@ -164,7 +166,7 @@ fn icon_pixels() -> Vec<u8> {
             pixels.extend(match (outside, bracket) {
                 (true, _) => [0; 4],
                 (_, true) => WHITE_BGRA,
-                _ => ACCENT_BGRA,
+                _ => BRAND_BGRA,
             });
         }
     }

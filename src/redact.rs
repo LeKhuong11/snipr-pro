@@ -1,11 +1,9 @@
 //! Hides part of an image so that it cannot be recovered from the result.
 
+use crate::config::behavior::MOSAIC_BLOCK_SIZE;
+use crate::config::colors::MOSAIC_COLORS;
 use crate::geometry::Rect;
 use crate::image::{BYTES_PER_PIXEL, Image};
-
-const BLOCK_SIZE: i32 = 10;
-/// Light and dark blocks, as `0xRRGGBB`.
-const MOSAIC_COLORS: [u32; 2] = [0xE4E7EC, 0xC5CAD3];
 
 /// Covers `area` with a checkerboard of two fixed colors. Nothing in it comes from
 /// the image: ordinary pixelation and blur keep enough of the original for text to
@@ -13,14 +11,14 @@ const MOSAIC_COLORS: [u32; 2] = [0xE4E7EC, 0xC5CAD3];
 pub fn mosaic(image: &mut Image, area: Rect) {
     // The grid follows `area`, so the pattern stays put when it hangs off the edge.
     for (row, top) in (area.top..area.bottom)
-        .step_by(BLOCK_SIZE as usize)
+        .step_by(MOSAIC_BLOCK_SIZE as usize)
         .enumerate()
     {
         for (column, left) in (area.left..area.right)
-            .step_by(BLOCK_SIZE as usize)
+            .step_by(MOSAIC_BLOCK_SIZE as usize)
             .enumerate()
         {
-            let block = Rect::new(left, top, left + BLOCK_SIZE, top + BLOCK_SIZE);
+            let block = Rect::new(left, top, left + MOSAIC_BLOCK_SIZE, top + MOSAIC_BLOCK_SIZE);
             if let Some(block) = block.intersect(&area) {
                 solid(image, block, MOSAIC_COLORS[(row + column) % 2]);
             }

@@ -1,9 +1,7 @@
 //! Things drawn on top of an image, in image pixels. Pure data and geometry.
 
+use crate::config::behavior::MIN_SHAPE_SIZE;
 use crate::geometry::{Point, Rect};
-
-/// Shapes smaller than this were a click, not a drag.
-const MIN_SIZE: i32 = 3;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Annotation {
@@ -169,14 +167,14 @@ impl Annotation {
         let r = self.bounds();
         match self.shape {
             Shape::Pen(_) | Shape::Text(..) | Shape::Counter(..) => true,
-            Shape::Arrow(..) | Shape::Line(..) => r.width().max(r.height()) >= MIN_SIZE,
+            Shape::Arrow(..) | Shape::Line(..) => r.width().max(r.height()) >= MIN_SHAPE_SIZE,
             _ => is_dragged(r),
         }
     }
 }
 
 pub fn is_dragged(area: Rect) -> bool {
-    area.width() >= MIN_SIZE && area.height() >= MIN_SIZE
+    area.width() >= MIN_SHAPE_SIZE && area.height() >= MIN_SHAPE_SIZE
 }
 
 pub fn font_size(width: i32) -> f32 {

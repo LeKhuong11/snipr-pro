@@ -4,9 +4,14 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use super::shared::{Request, Shared};
-use super::toolbar::{self, Button, COLORS, Layout, Status, Tool, WIDTHS};
+use super::toolbar::{Button, Layout, Status, Tool};
 use super::{render, scaled, theme};
 use crate::annotation::{self, Annotation, Redaction, Shape};
+use crate::config::behavior::EDITOR_SCROLL_STEP;
+use crate::config::colors::{COLORS, CROP_DIM, TEXT_SELECTION_ALPHA, WHITE};
+use crate::config::layout::annotation::WIDTHS;
+use crate::config::layout::editor::*;
+use crate::config::layout::toolbar::{BOTTOM_HEIGHT, MIN_WIDTH, TOP_HEIGHT};
 use crate::document::{Document, Edits};
 use crate::export;
 use crate::geometry::{Point, Rect};
@@ -17,24 +22,6 @@ use crate::platform::window::{self, Cursor, Event, Key, Kind, Window, WindowRef}
 use crate::platform::{Result, clipboard, decode, process};
 use crate::text_edit::TextEdit;
 use crate::view::View;
-
-// Sizes at 100% scaling.
-const MIN_HEIGHT: i32 = 320;
-/// Around the image when it is shown whole.
-const MARGIN: i32 = 20;
-/// Roughly the title bar and borders, for choosing the first window size.
-const FRAME_WIDTH: i32 = 16;
-const FRAME_HEIGHT: i32 = 39;
-const HANDLE_SIZE: i32 = 8;
-/// How far off a click on a line or handle may be.
-const REACH: i32 = 6;
-const SCROLL_STEP: f32 = 60.0;
-const FONT_SIZE: f32 = 13.0;
-const TITLE_FONT: f32 = 16.0;
-
-const DIM: Color = Color::new(0x000000, 0.5);
-const WHITE: Color = Color::new(0xFFFFFF, 1.0);
-const SELECTION_ALPHA: f32 = 0.35;
 
 pub struct Editor {
     _window: Window,
@@ -83,7 +70,7 @@ impl Editor {
         let window = Window::new(Kind::Editor, area, move |window, event| {
             state.on(window, event);
         })?;
-        window.set_min_size(toolbar::MIN_WIDTH, MIN_HEIGHT);
+        window.set_min_size(MIN_WIDTH, MIN_HEIGHT);
         window.handle().use_dark_title_bar(theme::is_dark());
         window.handle().show_and_focus();
         Ok(Self {
@@ -106,11 +93,11 @@ impl Editor {
 fn first_area(image: Option<Rect>, monitor: &Monitor) -> Rect {
     let px = |size| scaled(size, monitor.scale);
     let (width, height) = image.map_or((0, 0), |i| (i.width(), i.height()));
-    let bars = toolbar::TOP_HEIGHT + toolbar::BOTTOM_HEIGHT;
+    let bars = TOP_HEIGHT + BOTTOM_HEIGHT;
     let wanted = Rect::new(
         0,
         0,
-        (width + px(MARGIN * 2)).max(px(toolbar::MIN_WIDTH)) + px(FRAME_WIDTH),
+        (width + px(MARGIN * 2)).max(px(MIN_WIDTH)) + px(FRAME_WIDTH),
         (height + px(MARGIN * 2 + bars)).max(px(MIN_HEIGHT)) + px(FRAME_HEIGHT),
     );
     let room = monitor.work_area;
@@ -297,7 +284,7 @@ impl State {
             self.view.zoom_at(at, dy);
             self.is_fitted = false;
         } else {
-            let step = SCROLL_STEP * self.scale;
+            let step = EDITOR_SCROLL_STEP * self.scale;
             let (dx, dy) = if window::shift_is_down() {
                 (dx + dy, 0.0)
             } else {
@@ -1055,7 +1042,7 @@ impl State {
         let selected = typing.edit.selected_utf16();
         if !selected.is_empty() {
             for area in text.selection(selected) {
-                let back = Color::new(accent.rgb, SELECTION_ALPHA);
+                let back = Color::new(accent.rgb, TEXT_SELECTION_ALPHA);
                 canvas.fill(area.offset(x, y), back)?;
             }
         }
@@ -1127,7 +1114,7 @@ fn drag_shape(shape: &mut Shape, start: Point, to: Point, constrain: bool) {
 /// Darkens what a crop to `keep` would remove.
 fn dim_around(canvas: &Canvas, whole: Rect, keep: Rect) -> Result<()> {
     let Some(keep) = keep.intersect(&whole) else {
-        return canvas.fill(whole, DIM);
+        return canvas.fill(whole, CROP_DIM);
     };
     for part in [
         Rect::new(whole.left, whole.top, whole.right, keep.top),
@@ -1135,7 +1122,7 @@ fn dim_around(canvas: &Canvas, whole: Rect, keep: Rect) -> Result<()> {
         Rect::new(whole.left, keep.top, keep.left, keep.bottom),
         Rect::new(keep.right, keep.top, whole.right, keep.bottom),
     ] {
-        canvas.fill(part, DIM)?;
+        canvas.fill(part, CROP_DIM)?;
     }
     Ok(())
 }
@@ -1155,7 +1142,7 @@ mod tests {
         for (width, height) in [(5, 5), (1200, 600), (3840, 1080)] {
             let r = area(width, height);
             assert_eq!(r.intersect(&monitor.work_area), Some(r));
-            assert!(r.width() >= toolbar::MIN_WIDTH && r.height() >= MIN_HEIGHT);
+            assert!(r.width() >= MIN_WIDTH && r.height() >= MIN_HEIGHT);
         }
         assert!(area(1200, 600).width() >= 1200);
     }

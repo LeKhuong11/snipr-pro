@@ -2,6 +2,7 @@
 
 mod annotation;
 mod app;
+mod config;
 mod document;
 mod export;
 mod geometry;

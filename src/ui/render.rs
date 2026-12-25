@@ -2,20 +2,14 @@
 //! the user sees is what they get.
 
 use crate::annotation::{Annotation, Redaction, Shape};
+use crate::config::colors::{COUNTER_DARK, COUNTER_LIGHT, HIGHLIGHT_ALPHA};
+use crate::config::layout::annotation::*;
 use crate::document::Document;
 use crate::geometry::{Point, Rect};
 use crate::image::Image;
 use crate::platform::Result;
 use crate::platform::d2d::{Canvas, Color, Graphics};
 use crate::redact;
-
-const HIGHLIGHT_ALPHA: f32 = 0.4;
-const FRAME_RADIUS: f32 = 2.0;
-/// Arrow head size, in stroke widths.
-const HEAD_LENGTH: f32 = 4.5;
-const HEAD_HALF_WIDTH: f32 = 2.2;
-/// Thin arrows still need a visible head.
-const HEAD_BASE: f32 = 6.0;
 
 /// The image as others may see it: one flat, cropped picture without layers,
 /// history or anything of what was below a redaction.
@@ -107,7 +101,12 @@ fn draw_arrow(canvas: &Canvas, from: Point, to: Point, width: f32, color: Color)
 fn readable_on(rgb: u32) -> Color {
     let [b, g, r, _] = rgb.to_le_bytes().map(u32::from);
     let brightness = (r * 299 + g * 587 + b * 114) / 1000;
-    Color::new(if brightness > 160 { 0x212121 } else { 0xFFFFFF }, 1.0)
+    let rgb = if brightness > 160 {
+        COUNTER_DARK
+    } else {
+        COUNTER_LIGHT
+    };
+    Color::new(rgb, 1.0)
 }
 
 #[cfg(test)]

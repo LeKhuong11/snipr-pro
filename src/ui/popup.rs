@@ -4,7 +4,10 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use super::scaled;
-use super::theme::{self, Theme};
+use super::theme;
+use crate::config::behavior::{POPUP_SLIDE_FRAMES, POPUP_VISIBLE_MS};
+use crate::config::colors::{POPUP_SHADOW, THUMBNAIL_BACK, Theme};
+use crate::config::layout::popup::*;
 use crate::geometry::{Point, Rect};
 use crate::image::Image;
 use crate::platform::d2d::{Canvas, Color, Frame, Graphics, Texture};
@@ -12,32 +15,6 @@ use crate::platform::desktop::Monitor;
 use crate::platform::window::{self, Event, Kind, Window, WindowRef};
 use crate::platform::{Result, dragdrop, png, process};
 use crate::{export, temp_files};
-
-const VISIBLE_MS: u32 = 6000;
-const SHADOW: Color = Color::new(0x000000, 0.05);
-const THUMBNAIL_BACK: Color = Color::new(0x808080, 0.15);
-
-// Sizes at 100% scaling.
-const CARD_WIDTH: i32 = 320;
-const CARD_HEIGHT: i32 = 104;
-const CARD_RADIUS: f32 = 4.0;
-/// Room around the card for its shadow; also its distance from the screen edge.
-const MARGIN: i32 = 12;
-const PADDING: i32 = 10;
-const THUMBNAIL_WIDTH: i32 = 128;
-const BUTTON_WIDTH: i32 = 64;
-const BUTTON_HEIGHT: i32 = 28;
-const BUTTON_GAP: i32 = 6;
-const BUTTON_RADIUS: f32 = 3.0;
-const CLOSE_SIZE: i32 = 20;
-const CLOSE_CROSS: i32 = 4;
-/// Swiping at least this far to the right dismisses the card.
-const DISMISS_DISTANCE: i32 = 80;
-
-const SLIDE_FRAMES: i32 = 8;
-
-const TITLE_FONT: f32 = 14.0;
-const SMALL_FONT: f32 = 12.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Target {
@@ -178,7 +155,7 @@ impl Popup {
             state.on(window, event);
         })?;
         window.handle().show_without_focus();
-        window.handle().start_timer(VISIBLE_MS);
+        window.handle().start_timer(POPUP_VISIBLE_MS);
         Ok(Self {
             window,
             next,
@@ -214,7 +191,7 @@ impl State {
             Event::MouseLeave => {
                 self.mouse_inside = false;
                 self.hovered = None;
-                window.start_timer(VISIBLE_MS);
+                window.start_timer(POPUP_VISIBLE_MS);
                 window.redraw();
             }
             Event::LeftDown(p) => {
@@ -282,8 +259,8 @@ impl State {
     /// Paints directly, because paint messages are not delivered inside a handler.
     fn slide_to(&mut self, window: WindowRef, end: i32) {
         let start = self.slide;
-        for frame in 1..=SLIDE_FRAMES {
-            self.slide = start + (end - start) * frame / SLIDE_FRAMES;
+        for frame in 1..=POPUP_SLIDE_FRAMES {
+            self.slide = start + (end - start) * frame / POPUP_SLIDE_FRAMES;
             if !matches!(self.paint(window), Ok(Frame::Shown)) {
                 self.view = None;
             }
@@ -331,7 +308,7 @@ impl State {
     fn wait_again(&mut self, window: WindowRef) {
         self.mouse_inside = false;
         self.hovered = None;
-        window.start_timer(VISIBLE_MS);
+        window.start_timer(POPUP_VISIBLE_MS);
         window.redraw();
     }
 
@@ -442,7 +419,7 @@ fn is_swipe(dx: i32, dy: i32) -> bool {
 /// Shadow layers get fainter towards the outside.
 fn fade(spread: i32, reach: i32) -> Color {
     let strength = 1.0 - spread as f32 / reach as f32;
-    Color::new(SHADOW.rgb, SHADOW.alpha * strength)
+    Color::new(POPUP_SHADOW.rgb, POPUP_SHADOW.alpha * strength)
 }
 
 #[cfg(test)]
