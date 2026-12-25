@@ -1,1 +1,5 @@
-/target
+# The built app is shipped with the repo; everything else in target is not.
+/target/*
+!/target/release/
+/target/release/*
+!/target/release/snipr-pro.exe

@@ -1,64 +1,52 @@
+<div align="center">
+
+<img src="docs/images/logo.svg" width="96" alt="Logo Snipr Pro">
+
 # Snipr Pro
 
-App chụp màn hình siêu nhẹ cho Windows 10 và 11, viết bằng Rust. Một file exe, không cần cài, không gửi gì ra mạng.
+**Chụp màn hình siêu nhẹ cho Windows. Chụp xong là `Ctrl+V` được ngay.**
 
-- Chụp một vùng, một cửa sổ hoặc cả màn hình. Ảnh vào clipboard ngay, chỉ cần `Ctrl+V`.
-- Popup ở góc phải: bấm để sửa, kéo ảnh thả sang app khác, lưu, ghim, hoặc vuốt sang phải để bỏ.
-- Cửa sổ sửa ảnh: mũi tên, đường thẳng, bút, khung, elip, highlight, chữ, số thứ tự, cắt ảnh, undo/redo.
-- Che thông tin bằng ô caro hoặc một màu. Người nhận ảnh không khôi phục lại được.
-- Ghim ảnh nổi trên mọi cửa sổ.
-- Mở lại 5 ảnh gần nhất kèm chú thích từ khay hệ thống.
+![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-2F6FED)
+![Rust](https://img.shields.io/badge/Rust-E43717?logo=rust&logoColor=white)
+![Dưới 500 KB](https://img.shields.io/badge/File_exe-d%C6%B0%E1%BB%9Bi_500_KB-43A047)
+![Không gửi gì ra mạng](https://img.shields.io/badge/M%E1%BA%A1ng-kh%C3%B4ng_g%E1%BB%ADi_g%C3%AC-8E24AA)
 
-## Phím tắt
+[![Tải về snipr-pro.exe](https://img.shields.io/badge/%E2%AC%87_T%E1%BA%A3i_v%E1%BB%81-snipr--pro.exe-2F6FED?style=for-the-badge)](https://github.com/LeKhuong11/snipr-pro/raw/main/target/release/snipr-pro.exe)
 
-| Ở đâu | Phím | Việc |
-|---|---|---|
-| Bất kỳ | `Win+Shift+S` hoặc `PrtScn` | Chụp |
-| Khi chọn vùng | Kéo / bấm / `Enter` | Chụp vùng / cửa sổ / cả màn hình |
-| | Giữ `Space` khi kéo | Dời cả khung |
-| | `C` | Copy mã màu dưới con trỏ |
-| | `Esc` | Hủy |
-| Cửa sổ sửa | `V A L P R E H B T N C` | Chọn, mũi tên, đường thẳng, bút, khung, elip, highlight, che, chữ, số, cắt |
-| | Giữ `Shift` khi vẽ | Góc 45°, hình vuông, hình tròn |
-| | `Ctrl+Z` / `Ctrl+Y` | Hoàn tác / làm lại |
-| | `Enter` hoặc `Ctrl+C` | Copy rồi đóng |
-| | `Ctrl+S` | Lưu PNG |
-| | `Ctrl+V` hoặc thả file | Mở một ảnh có sẵn |
-| | `Ctrl` + lăn chuột | Zoom |
-| Ảnh ghim | Kéo / lăn chuột / `Ctrl` + lăn chuột | Dời / đổi cỡ / đổi độ mờ |
-| | Bấm đúp hoặc `Esc` | Bỏ ghim |
+<img src="docs/images/editor.png" width="820" alt="Cửa sổ sửa ảnh: khung đỏ, mũi tên, chữ, highlight, số thứ tự và vùng số điện thoại đã che">
 
-Sửa ảnh xong chỉ cần chuyển sang app khác rồi `Ctrl+V`: bản đã sửa được copy tự động.
+</div>
 
-## Build
+## 🚀 Dùng ngay
 
-Không cần Visual Studio.
+1. Bấm nút **Tải về** ở trên, hoặc clone repo này.
+2. Mở `snipr-pro.exe` (bản clone: trong `target\release`), không cần cài đặt.
+3. Bấm **`Win+Shift+S`** để chụp. App chạy nền, icon nằm ở khay hệ thống.
 
-```
-rustup toolchain install stable-x86_64-pc-windows-gnu
-rustup component add llvm-tools rustfmt clippy
-cargo build --release
-```
+> 💡 Windows có thể cảnh báo vì file chưa ký số: chọn **More info → Run anyway**.
 
-Nếu báo `dlltool.exe: program not found`, chép `llvm-ar.exe` của toolchain (trong `lib\rustlib\x86_64-pc-windows-gnu\bin`) thành `%USERPROFILE%\.cargo\bin\dlltool.exe`.
+## ✨ Tính năng
 
-File chạy nằm ở `target\release\snipr-pro.exe`. Kiểm tra trước khi commit:
+<img src="docs/images/popup.png" align="right" width="320" alt="Popup sau khi chụp">
 
-```
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
-```
+- 📸 Chụp vùng, cửa sổ hoặc cả màn hình
+- ✏️ Mũi tên, khung, bút, highlight, chữ, số thứ tự, cắt ảnh
+- 🔒 Che thông tin, người nhận không khôi phục được
+- 📌 Ghim ảnh nổi trên mọi cửa sổ
+- 🖱️ Kéo ảnh từ popup thả sang app khác
+- 🕘 Mở lại 5 ảnh gần nhất từ khay
 
-## Dữ liệu trên máy
+Sửa xong chỉ cần chuyển sang app khác và dán, ảnh đã được copy sẵn.
 
-- Cài đặt: `%APPDATA%\snipr-pro\settings.ini`.
-- File PNG tạm khi kéo thả: `%TEMP%\snipr-pro`, tự xóa khi mở và khi thoát app.
-- Ảnh gần đây chỉ nằm trong RAM, thoát app là mất.
+## ⌨️ Phím tắt
 
-## Giới hạn đã biết
+| Phím | Việc |
+|---|---|
+| `Win+Shift+S` / `PrtScn` | Chụp |
+| `Enter` / `Esc` khi chọn vùng | Cả màn hình / hủy |
+| `C` khi chọn vùng | Copy mã màu |
+| `Ctrl+Z` / `Ctrl+Y` | Hoàn tác / làm lại |
+| `Ctrl+S` | Lưu PNG |
+| `Ctrl` + lăn chuột | Zoom, hoặc đổi độ mờ ảnh ghim |
 
-- Khi đang dùng một cửa sổ chạy quyền admin, `Win+Shift+S` mở Snipping Tool của Windows. Dùng `PrtScn` thay thế.
-- Không kéo thả ảnh vào app chạy quyền admin được.
-- Video có bản quyền ra màu đen. Một số game fullscreen không chụp được. Màn hình HDR có thể sai màu.
-- File exe chưa ký số nên SmartScreen hoặc antivirus có thể cảnh báo.
+> ⚠️ Đang dùng cửa sổ quyền admin thì bấm `PrtScn` thay cho `Win+Shift+S`.
