@@ -1,0 +1,5 @@
+[target.x86_64-pc-windows-gnu]
+# The bundled GNU ld mixes up import tables made by llvm-dlltool, so calls land in
+# the wrong function. LLD, also bundled with Rust, links them correctly.
+linker = "rust-lld"
+rustflags = ["-Clinker-flavor=ld.lld"]

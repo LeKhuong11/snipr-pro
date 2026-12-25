@@ -1,0 +1,13 @@
+//! Everything that talks to Windows. All `unsafe` code lives in this module.
+
+pub mod capture;
+pub mod clipboard;
+pub mod d2d;
+pub mod desktop;
+pub mod hotkey;
+pub mod png;
+pub mod process;
+pub mod tray;
+pub mod window;
+
+pub use windows::core::Result;

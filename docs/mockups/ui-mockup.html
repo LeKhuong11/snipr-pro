@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Snipr Pro: mockup giao diện</title>
+<style>
+  :root {
+    --page: #f4f5f7; --surface: #ffffff; --surface2: #eceef1; --border: #d9dce1;
+    --text: #1b1f24; --muted: #6a717c; --accent: #2f6fed; --accent-soft: #e3ecff;
+    --shadow: 0 8px 28px rgba(15, 23, 42, .18);
+  }
+  :root[data-theme="dark"] {
+    --page: #16181c; --surface: #24272d; --surface2: #1b1d21; --border: #3a3e46;
+    --text: #eceef1; --muted: #9aa1ac; --accent: #5b8ff5; --accent-soft: #2a3a5c;
+    --shadow: 0 8px 28px rgba(0, 0, 0, .55);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text); font: 14px/1.5 "Segoe UI", system-ui, sans-serif; }
+  .wrap { width: 1000px; margin: 0 auto; padding: 24px 20px 60px; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+  header h1 { font-size: 22px; margin: 0; flex: 1; }
+  .note { color: var(--muted); margin: 0 0 8px; }
+  h2 { font-size: 16px; margin: 36px 0 4px; }
+  h2 + p { color: var(--muted); margin: 0 0 12px; }
+  .toggle { border: 1px solid var(--border); background: var(--surface); color: var(--text);
+    font: inherit; padding: 6px 12px; border-radius: 6px; cursor: pointer; }
+  .toggle:hover { border-color: var(--accent); }
+
+  /* Màn hình giả: nội dung của người dùng nên luôn giữ màu sáng */
+  .screen { position: relative; width: 960px; height: 540px; overflow: hidden; border-radius: 8px;
+    border: 1px solid var(--border); background: #f3f4f6; color: #111827; font-size: 11px; line-height: 1.3; }
+  .fa-top { height: 36px; background: #1f2937; color: #fff; display: flex; justify-content: space-between;
+    align-items: center; padding: 0 16px; font-size: 13px; font-weight: 600; }
+  .fa-top span { font-weight: 400; font-size: 11px; opacity: .8; }
+  .fa-side { position: absolute; top: 36px; left: 0; bottom: 0; width: 130px; background: #fff;
+    border-right: 1px solid #e5e7eb; padding-top: 12px; }
+  .fa-side div { padding: 8px 16px; }
+  .fa-side .on { background: #e8f0fe; color: #1d4ed8; font-weight: 600; }
+  .fa-main { position: absolute; top: 36px; left: 130px; right: 0; bottom: 0; padding: 16px 20px; }
+  .fa-title { height: 36px; display: flex; justify-content: space-between; align-items: center;
+    font-size: 16px; font-weight: 700; }
+  .fa-btn { background: #15803d; color: #fff; font-size: 11px; font-weight: 400; padding: 6px 12px; border-radius: 5px; }
+  .fa-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 12px 0; height: 54px; }
+  .fa-cards div { background: #fff; border-radius: 6px; padding: 8px 12px; color: #6b7280; }
+  .fa-cards b { display: block; color: #111827; font-size: 14px; }
+  .fa-table { background: #fff; border-radius: 6px; }
+  .fa-row { display: grid; grid-template-columns: 90px 150px 130px 130px 130px 1fr; align-items: center;
+    height: 30px; padding: 0 14px; border-top: 1px solid #eef0f3; }
+  .fa-row.head { height: 28px; border-top: 0; color: #6b7280; font-weight: 600; }
+  .fa-row i { font-style: normal; border: 1px solid #c8ccd3; border-radius: 4px; padding: 2px 12px; justify-self: start; }
+  .ok { color: #15803d; font-weight: 600; } .err { color: #c62828; font-weight: 600; }
+  .ship { color: #d97706; font-weight: 600; } .new { color: #1d4ed8; font-weight: 600; }
+  .taskbar { position: absolute; left: 0; right: 0; bottom: 0; height: 28px; background: #1c2230;
+    color: #cfd5df; display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding: 0 12px; }
+  .taskbar .tray-ico { width: 14px; height: 14px; border-radius: 3px; background: var(--accent); }
+
+  /* 1. Lớp chọn vùng */
+  .sel { position: absolute; left: 150px; top: 166px; width: 790px; height: 208px;
+    box-shadow: 0 0 0 2000px rgba(0, 0, 0, .45); outline: 1.5px solid #5b8ff5; }
+  .sel-size { position: absolute; left: 150px; top: 140px; background: #111827; color: #fff;
+    padding: 2px 8px; border-radius: 4px; font-size: 11px; }
+  .hint { position: absolute; top: 496px; left: 50%; transform: translateX(-50%); white-space: nowrap;
+    background: rgba(17, 24, 39, .88); color: #fff; padding: 6px 14px; border-radius: 16px; font-size: 11px; }
+  .hint b { background: rgba(255, 255, 255, .18); padding: 1px 6px; border-radius: 4px; font-weight: 600; }
+  .mag { position: absolute; left: 836px; top: 388px; width: 92px; height: 92px; border-radius: 50%;
+    border: 2px solid #fff; box-shadow: 0 4px 14px rgba(0, 0, 0, .5); overflow: hidden;
+    background:
+      linear-gradient(#5b8ff5, #5b8ff5) 50% 0 / 1px 100% no-repeat,
+      linear-gradient(#5b8ff5, #5b8ff5) 0 50% / 100% 1px no-repeat,
+      repeating-linear-gradient(0deg, rgba(0,0,0,.12) 0 1px, transparent 1px 9px),
+      repeating-linear-gradient(90deg, rgba(0,0,0,.12) 0 1px, transparent 1px 9px),
+      linear-gradient(135deg, #fff 0 50%, #7b8494 50% 100%); }
+  .mag-label { position: absolute; left: 812px; top: 486px; width: 140px; text-align: center;
+    background: #111827; color: #fff; border-radius: 4px; font-size: 10px; padding: 1px 0; }
+  .cursor { position: absolute; left: 932px; top: 366px; width: 17px; height: 17px;
+    background: linear-gradient(#fff, #fff) 50% 0 / 1px 100% no-repeat, linear-gradient(#fff, #fff) 0 50% / 100% 1px no-repeat; }
+
+  /* 2. Popup */
+  .popup { position: absolute; right: 12px; bottom: 40px; width: 264px; display: flex; gap: 12px;
+    background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px; box-shadow: var(--shadow); font-size: 12px; }
+  .thumb { width: 96px; height: 64px; border-radius: 6px; border: 1px solid var(--border); background: #fff;
+    overflow: hidden; display: flex; align-items: center; flex: none; cursor: pointer; }
+  .thumb .ct { transform: scale(.117); transform-origin: 0 50%; flex: none; }
+  .popup .info { flex: 1; display: flex; flex-direction: column; }
+  .popup .info b { display: flex; justify-content: space-between; }
+  .popup .info small { color: var(--muted); }
+  .popup .x { color: var(--muted); cursor: pointer; font-weight: 400; }
+  .popup .acts { margin-top: auto; display: flex; gap: 6px; }
+  .btn { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--text); font: inherit; font-size: 12px; padding: 3px 10px;
+    border-radius: 5px; cursor: pointer; }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn svg { width: 14px; height: 14px; }
+
+  /* 3. Cửa sổ sửa ảnh */
+  .win { width: 900px; background: var(--surface); border: 1px solid var(--border);
+    box-shadow: var(--shadow); overflow: hidden; }
+  :root[data-os="11"] .win { border-radius: 8px; }
+  .titlebar { height: 32px; display: flex; align-items: center; padding-left: 12px; font-size: 12px; }
+  .titlebar .logo { width: 14px; height: 14px; border-radius: 3px; background: var(--accent); margin-right: 8px; }
+  .titlebar .caps { margin-left: auto; display: flex; }
+  .titlebar .caps span { width: 46px; text-align: center; line-height: 32px; color: var(--muted); }
+  .toolbar { display: flex; align-items: center; gap: 2px; padding: 6px 10px;
+    border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+  .tool { width: 34px; height: 32px; display: grid; place-items: center; border: 0; background: none;
+    color: var(--text); border-radius: 6px; cursor: pointer; }
+  .tool:hover { background: var(--surface2); }
+  .tool.on { background: var(--accent); color: #fff; }
+  .tool svg, .btn svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .tool svg { width: 18px; height: 18px; }
+  .sep { width: 1px; height: 22px; background: var(--border); margin: 0 8px; }
+  .sw { width: 20px; height: 20px; border-radius: 50%; border: 1px solid rgba(128, 128, 128, .5);
+    margin: 0 2px; cursor: pointer; padding: 0; }
+  .sw.on { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .wd { width: 30px; height: 32px; display: grid; place-items: center; border: 0; background: none;
+    border-radius: 6px; cursor: pointer; }
+  .wd.on { background: var(--accent-soft); }
+  .wd span { display: block; width: 18px; background: var(--text); border-radius: 3px; }
+  .canvas { background: var(--surface2); padding: 28px 0; display: flex; justify-content: center; }
+  .shot { position: relative; box-shadow: 0 2px 12px rgba(0, 0, 0, .25); }
+  .shot svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .statusbar { display: flex; align-items: center; gap: 14px; padding: 8px 12px;
+    border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+  .statusbar .acts { margin-left: auto; display: flex; gap: 6px; }
+
+  /* Ảnh chụp vùng bảng, dùng lại ở popup, cửa sổ sửa và ảnh ghim */
+  .ct { width: 820px; background: #fff; color: #111827; font-size: 13px; line-height: 1.3; }
+  .ct-row { display: grid; grid-template-columns: 110px 170px 150px 150px 130px 78px; align-items: center;
+    height: 42px; padding: 0 16px; border-top: 1px solid #eef0f3; }
+  .ct-row.head { height: 40px; border-top: 0; color: #6b7280; font-weight: 600; font-size: 12px; }
+  .ct-row i { font-style: normal; font-size: 12px; border: 1px solid #c8ccd3; border-radius: 5px;
+    width: 70px; height: 24px; display: grid; place-items: center; }
+  .mosaic { width: 100px; height: 20px;
+    background: repeating-conic-gradient(#c5cad3 0 25%, #e4e7ec 0 50%) 0 0 / 20px 20px; }
+
+  /* 4. Ảnh ghim và menu khay */
+  .pin { position: absolute; left: 300px; top: 210px; width: 412px; height: 148px; border: 1px solid #5b8ff5;
+    border-radius: 6px; overflow: hidden; box-shadow: 0 10px 30px rgba(0, 0, 0, .4); background: #fff; }
+  .pin .ct { transform: scale(.5); transform-origin: 0 0; }
+  .pin .x { position: absolute; top: 6px; right: 6px; width: 20px; height: 20px; border-radius: 50%;
+    background: rgba(17, 24, 39, .8); color: #fff; display: grid; place-items: center; font-size: 11px; }
+  .menu { position: absolute; right: 12px; bottom: 36px; width: 216px; background: var(--surface);
+    color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 4px;
+    box-shadow: var(--shadow); font-size: 12px; }
+  .menu div { padding: 6px 10px; border-radius: 5px; display: flex; justify-content: space-between; }
+  .menu div.on { background: var(--accent-soft); }
+  .menu div span { color: var(--muted); }
+  .menu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
+
+  /* Chú thích chọn và dời được */
+  #annSvg { user-select: none; touch-action: none; }
+  .ann { cursor: move; }
+  .grab { stroke: transparent; stroke-width: 14; }
+  .label text { font: 700 15px "Segoe UI", sans-serif; fill: #e53935; stroke: #fff; stroke-width: 4px;
+    paint-order: stroke; stroke-linejoin: round; }
+  .badge circle { fill: #e53935; }
+  .badge text { font: 700 13px "Segoe UI", sans-serif; fill: #fff; text-anchor: middle; }
+  .selbox { fill: none; stroke: var(--accent); stroke-width: 1.2; stroke-dasharray: 4 3; pointer-events: none; }
+  .handle { fill: #fff; stroke: var(--accent); stroke-width: 1.2; pointer-events: none; }
+
+  /* 5. Sửa ảnh có sẵn */
+  .drop { width: 820px; height: 200px; border: 2px dashed var(--border); border-radius: 10px;
+    display: grid; place-content: center; text-align: center; gap: 4px; color: var(--muted); }
+  .drop b { color: var(--text); font-size: 15px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Snipr Pro: mockup giao diện</h1>
+    <button class="toggle" id="osBtn"></button>
+    <button class="toggle" id="themeBtn"></button>
+  </header>
+  <p class="note">Chỉ là hình minh họa để góp ý về kiểu dáng, chưa phải app thật. Mục 3 thử được: chọn công cụ, màu, độ dày nét và dời chú thích.</p>
+
+  <h2>1. Lớp chọn vùng</h2>
+  <p>Màn hình đóng băng và tối đi. Vùng đang chọn sáng nguyên, có kính lúp cạnh con trỏ.</p>
+  <div class="screen" data-app>
+    <div class="sel"></div>
+    <div class="sel-size">1580 × 416</div>
+    <div class="hint">Kéo chọn vùng · Bấm chọn cửa sổ · <b>Enter</b> cả màn hình · <b>Space</b> dời khung · <b>C</b> lấy mã màu · <b>Esc</b> hủy</div>
+    <div class="cursor"></div>
+    <div class="mag"></div>
+    <div class="mag-label">1880, 748 · #FFFFFF<br>C: copy mã màu</div>
+  </div>
+
+  <h2>2. Popup sau khi chụp</h2>
+  <p>Hiện ở góc dưới bên phải, tự ẩn sau 6 giây. Bấm vào ảnh để sửa, hoặc kéo ảnh sang app khác.</p>
+  <div class="screen" data-app>
+    <div class="taskbar"><div class="tray-ico"></div><span>09:41</span></div>
+    <div class="popup">
+      <div class="thumb" data-crop></div>
+      <div class="info">
+        <b>Đã copy <span class="x">✕</span></b>
+        <small>1580 × 416</small>
+        <div class="acts">
+          <button class="btn" data-ico="save">Lưu</button>
+          <button class="btn" data-ico="pin">Ghim</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <h2>3. Cửa sổ sửa ảnh</h2>
+  <p>Thử bấm vào một chú thích để chọn, kéo để dời, nhấn Delete để xóa. Đổi công cụ để xem gợi ý ở thanh dưới.</p>
+  <div class="win">
+    <div class="titlebar"><div class="logo"></div>Snipr Pro
+      <div class="caps"><span>─</span><span>☐</span><span>✕</span></div>
+    </div>
+    <div class="toolbar" id="toolbar"></div>
+    <div class="canvas">
+      <div class="shot">
+        <div data-crop="masked"></div>
+        <svg id="annSvg" viewBox="0 0 820 292">
+          <defs>
+            <marker id="ah" markerWidth="5" markerHeight="5" refX="3.6" refY="2.5" orient="auto">
+              <path d="M0 0L5 2.5L0 5z" fill="#e53935"/>
+            </marker>
+          </defs>
+          <g class="ann"><rect x="440" y="91" width="112" height="24" fill="#ffd600" opacity=".4"/></g>
+          <g class="ann" id="annFirst"><rect x="588" y="88" width="124" height="30" fill="none" stroke="#e53935" stroke-width="3" pointer-events="all"/></g>
+          <g class="ann"><line x1="694" y1="196" x2="694" y2="128" stroke="#e53935" stroke-width="3" marker-end="url(#ah)"/><line class="grab" x1="694" y1="196" x2="694" y2="120"/></g>
+          <g class="ann"><line x1="778" y1="168" x2="766" y2="124" stroke="#e53935" stroke-width="3" marker-end="url(#ah)"/><line class="grab" x1="778" y1="168" x2="764" y2="118"/></g>
+          <g class="ann label"><text x="606" y="216">Đơn này bị lỗi</text></g>
+          <g class="ann label"><text x="738" y="188">Bấm đây</text></g>
+          <g class="ann badge"><circle cx="574" cy="88" r="12"/><text x="574" y="92.5">1</text></g>
+          <g class="ann badge"><circle cx="806" cy="86" r="12"/><text x="806" y="90.5">2</text></g>
+          <g id="selLayer"></g>
+        </svg>
+      </div>
+    </div>
+    <div class="statusbar">
+      <span>1580 × 416</span><span>50%</span><span id="toolHint"></span>
+      <div class="acts">
+        <button class="btn" data-ico="pin">Ghim</button>
+        <button class="btn" data-ico="save">Lưu</button>
+        <button class="btn primary" data-ico="copy">Copy</button>
+      </div>
+    </div>
+  </div>
+
+  <h2>4. Ảnh ghim và menu ở khay</h2>
+  <p>Ảnh ghim nổi trên mọi cửa sổ, không có thanh tiêu đề. Menu khay mở lại được 5 ảnh gần nhất.</p>
+  <div class="screen" data-app>
+    <div class="pin"><div data-crop="masked"></div><div class="x">✕</div></div>
+    <div class="taskbar"><div class="tray-ico"></div><span>09:41</span></div>
+    <div class="menu">
+      <div class="on">Chụp mới <span>Win+Shift+S</span></div>
+      <div>Sửa ảnh từ clipboard</div>
+      <div>Ảnh gần đây <span>▸</span></div>
+      <hr>
+      <div>Khởi động cùng Windows <span>✓</span></div>
+      <div>Dùng phím PrtScn <span>✓</span></div>
+      <hr>
+      <div>Thoát</div>
+    </div>
+  </div>
+
+  <h2>5. Sửa ảnh có sẵn</h2>
+  <p>Mở từ menu khay khi muốn chú thích một ảnh không phải vừa chụp.</p>
+  <div class="win">
+    <div class="titlebar"><div class="logo"></div>Snipr Pro
+      <div class="caps"><span>─</span><span>☐</span><span>✕</span></div>
+    </div>
+    <div class="canvas">
+      <div class="drop"><b>Dán ảnh bằng Ctrl+V</b><span>hoặc kéo một file ảnh vào đây</span></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const ORDERS = [
+  ['#DH1001', 'Khách hàng 1', '2.490.000 đ', 'ok', 'Hoàn tất'],
+  ['#DH1002', 'Khách hàng 2', '18.900.000 đ', 'err', 'Lỗi thanh toán'],
+  ['#DH1003', 'Khách hàng 3', '990.000 đ', 'ship', 'Đang giao'],
+  ['#DH1004', 'Khách hàng 4', '7.250.000 đ', 'ok', 'Hoàn tất'],
+  ['#DH1005', 'Khách hàng 5', '3.100.000 đ', 'new', 'Đơn mới'],
+  ['#DH1006', 'Khách hàng 6', '560.000 đ', 'ship', 'Đang giao'],
+  ['#DH1007', 'Khách hàng 7', '12.000.000 đ', 'ok', 'Hoàn tất'],
+  ['#DH1008', 'Khách hàng 8', '4.350.000 đ', 'new', 'Đơn mới'],
+];
+const HEAD = ['Mã đơn', 'Khách hàng', 'Điện thoại', 'Tổng tiền', 'Trạng thái', 'Thao tác'];
+const CROP_ROWS = 6;
+
+function rows(cls, list, masked) {
+  const head = `<div class="${cls} head">${HEAD.map(h => `<span>${h}</span>`).join('')}</div>`;
+  return head + list.map(([id, name, total, st, label], n) => {
+    const phone = masked ? '<div class="mosaic"></div>' : `<span>0900 000 00${n + 1}</span>`;
+    return `<div class="${cls}"><b>${id}</b><span>${name}</span>${phone}<span>${total}</span>` +
+      `<span class="${st}">${label}</span><i>Xử lý</i></div>`;
+  }).join('');
+}
+
+const fakeApp = `
+  <div class="fa-top">Cửa hàng mẫu <span>Xin chào, Nhân viên A</span></div>
+  <div class="fa-side"><div>Tổng quan</div><div class="on">Đơn hàng</div><div>Sản phẩm</div>
+    <div>Khách hàng</div><div>Khuyến mãi</div><div>Báo cáo</div></div>
+  <div class="fa-main">
+    <div class="fa-title">Đơn hàng hôm nay <span class="fa-btn">+ Tạo đơn</span></div>
+    <div class="fa-cards"><div>Đơn mới<b>24</b></div><div>Đang giao<b>13</b></div>
+      <div>Hoàn tất<b>86</b></div><div>Doanh thu<b>152.400.000 đ</b></div></div>
+    <div class="fa-table">${rows('fa-row', ORDERS, false)}</div>
+  </div>`;
+document.querySelectorAll('[data-app]').forEach(el => el.insertAdjacentHTML('afterbegin', fakeApp));
+document.querySelectorAll('[data-crop]').forEach(el => {
+  el.innerHTML = `<div class="ct">${rows('ct-row', ORDERS.slice(0, CROP_ROWS), el.dataset.crop === 'masked')}</div>`;
+});
+
+const ICONS = {
+  select: '<path d="M5 3l10 6-4.5 1.5L9 15z"/>',
+  arrow: '<path d="M4 16L16 4M9 4h7v7"/>',
+  line: '<path d="M4 16L16 4"/>',
+  pen: '<path d="M3 17l1-4L14 3l3 3L7 16z"/>',
+  rect: '<rect x="3" y="5" width="14" height="10" rx="1.5"/>',
+  ellipse: '<ellipse cx="10" cy="10" rx="7" ry="5"/>',
+  highlight: '<path d="M6 13l7-9 3 2.5-7 9H6zM3 17h14"/>',
+  mosaic: '<rect x="3" y="3" width="6" height="6" fill="currentColor"/><rect x="11" y="11" width="6" height="6" fill="currentColor"/><rect x="11" y="3" width="6" height="6"/><rect x="3" y="11" width="6" height="6"/>',
+  text: '<path d="M4 5h12M10 5v11"/>',
+  counter: '<circle cx="10" cy="10" r="7"/><path d="M9 7.5l1.5-1v7"/>',
+  crop: '<path d="M6 2v12h12M2 6h12v12"/>',
+  undo: '<path d="M7 4L3 8l4 4M3 8h8a5 5 0 010 10H8"/>',
+  redo: '<path d="M13 4l4 4-4 4M17 8H9a5 5 0 000 10h3"/>',
+  pin: '<path d="M10 13v5M6 13h8l-1.5-4V4h1V3h-7v1h1v5z"/>',
+  save: '<path d="M4 3h10l3 3v11H4zM7 3v5h6V3M7 17v-6h6v6"/>',
+  copy: '<rect x="7" y="7" width="10" height="10" rx="1.5"/><path d="M4 13V4h9"/>',
+};
+const svg = name => `<svg viewBox="0 0 20 20">${ICONS[name]}</svg>`;
+
+const HINTS = {
+  select: 'Bấm vào chú thích để dời, nhấn Delete để xóa',
+  arrow: 'Giữ Shift để thẳng hàng theo góc 45°',
+  line: 'Giữ Shift để thẳng hàng theo góc 45°',
+  pen: 'Kéo để vẽ tự do',
+  rect: 'Giữ Shift để vẽ hình vuông',
+  ellipse: 'Giữ Shift để vẽ hình tròn',
+  highlight: 'Kéo để tô sáng một vùng',
+  mosaic: 'Kéo để che một vùng',
+  text: 'Bấm vào ảnh rồi gõ chữ',
+  counter: 'Mỗi lần bấm đặt số kế tiếp',
+  crop: 'Kéo để chọn phần giữ lại',
+};
+const TOOLS = [
+  ['select', 'Chọn và di chuyển (V)'],
+  ['arrow', 'Mũi tên (A)'], ['line', 'Đường thẳng (L)'], ['pen', 'Bút vẽ tay (P)'],
+  ['rect', 'Đóng khung (R)'], ['ellipse', 'Elip (E)'], ['highlight', 'Highlight (H)'],
+  ['mosaic', 'Che thông tin (B)'], ['text', 'Chữ (T)'], ['counter', 'Số thứ tự (N)'], ['crop', 'Cắt ảnh (C)'],
+];
+const COLORS = ['#e53935', '#fb8c00', '#fdd835', '#43a047', '#1e88e5', '#212121', '#ffffff'];
+const STROKES = [2, 4, 7];
+const SEP = '<div class="sep"></div>';
+
+document.getElementById('toolbar').innerHTML =
+  TOOLS.map(([id, tip], n) => `<button class="tool${n ? '' : ' on'}" data-group="tool" data-id="${id}" title="${tip}">${svg(id)}</button>`).join('') +
+  SEP + COLORS.map((c, n) => `<button class="sw${n ? '' : ' on'}" data-group="sw" style="background:${c}" title="Màu"></button>`).join('') +
+  SEP + STROKES.map((h, n) => `<button class="wd${n === 1 ? ' on' : ''}" data-group="wd" title="Độ dày nét"><span style="height:${h}px"></span></button>`).join('') +
+  SEP + `<button class="tool" title="Hoàn tác (Ctrl+Z)">${svg('undo')}</button><button class="tool" title="Làm lại (Ctrl+Y)">${svg('redo')}</button>`;
+
+document.getElementById('toolbar').addEventListener('click', e => {
+  const btn = e.target.closest('[data-group]');
+  if (!btn) return;
+  document.querySelectorAll(`[data-group="${btn.dataset.group}"]`).forEach(b => b.classList.toggle('on', b === btn));
+  if (btn.dataset.group === 'tool') toolHint.textContent = HINTS[btn.dataset.id];
+});
+const toolHint = document.getElementById('toolHint');
+toolHint.textContent = HINTS.select;
+document.querySelectorAll('[data-ico]').forEach(b => b.insertAdjacentHTML('afterbegin', svg(b.dataset.ico)));
+
+const root = document.documentElement;
+const themeBtn = document.getElementById('themeBtn');
+const osBtn = document.getElementById('osBtn');
+function setTheme(t) { root.dataset.theme = t; themeBtn.textContent = t === 'dark' ? 'Đang xem: nền tối' : 'Đang xem: nền sáng'; }
+function setOs(v) { root.dataset.os = v; osBtn.textContent = `Kiểu cửa sổ: Windows ${v}`; }
+themeBtn.onclick = () => setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark');
+osBtn.onclick = () => setOs(root.dataset.os === '10' ? '11' : '10');
+setTheme(matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+setOs('10');
+
+// Chọn, dời và xóa chú thích ở mục 3
+const annSvg = document.getElementById('annSvg');
+const selLayer = document.getElementById('selLayer');
+const HANDLE = 7, PAD = 5;
+let selected = null, drag = null;
+
+const offsetOf = el => [Number(el.dataset.tx || 0), Number(el.dataset.ty || 0)];
+function drawSelection() {
+  if (!selected) { selLayer.innerHTML = ''; return; }
+  const b = selected.getBBox(), [tx, ty] = offsetOf(selected);
+  const x = b.x + tx - PAD, y = b.y + ty - PAD, w = b.width + PAD * 2, h = b.height + PAD * 2;
+  const spots = [0, .5, 1].flatMap(fx => [0, .5, 1].map(fy => [fx, fy])).filter(([fx, fy]) => fx !== .5 || fy !== .5);
+  selLayer.innerHTML = `<rect class="selbox" x="${x}" y="${y}" width="${w}" height="${h}"/>` +
+    spots.map(([fx, fy]) => `<rect class="handle" x="${x + w * fx - HANDLE / 2}" y="${y + h * fy - HANDLE / 2}" width="${HANDLE}" height="${HANDLE}"/>`).join('');
+}
+function select(el) { selected = el; drawSelection(); }
+
+annSvg.addEventListener('pointerdown', e => {
+  const el = e.target.closest('.ann');
+  select(el);
+  if (!el) return;
+  const [tx, ty] = offsetOf(el);
+  drag = { x: e.clientX - tx, y: e.clientY - ty };
+  annSvg.setPointerCapture(e.pointerId);
+});
+annSvg.addEventListener('pointermove', e => {
+  if (!drag) return;
+  selected.dataset.tx = e.clientX - drag.x;
+  selected.dataset.ty = e.clientY - drag.y;
+  selected.setAttribute('transform', `translate(${selected.dataset.tx} ${selected.dataset.ty})`);
+  drawSelection();
+});
+annSvg.addEventListener('pointerup', () => { drag = null; });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Delete' && selected) { selected.remove(); select(null); }
+});
+select(document.getElementById('annFirst'));
+</script>
+</body>
+</html>
