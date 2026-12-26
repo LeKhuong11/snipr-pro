@@ -5,7 +5,8 @@ use std::rc::Rc;
 
 use super::icons::{self, Icon};
 use super::scaled;
-use crate::config::colors::{OVERLAY_ACCENT, OVERLAY_DIM, OVERLAY_LABEL, WHITE};
+use crate::config::behavior::{SCROLL_MIN_HEIGHT_PERCENT, SCROLL_RECOMMENDED_HEIGHT_PERCENT};
+use crate::config::colors::{DARK, OVERLAY_ACCENT, OVERLAY_DIM, OVERLAY_LABEL, WHITE};
 use crate::config::layout::overlay::*;
 use crate::geometry::{Point, Rect};
 use crate::image::Image;
@@ -61,6 +62,7 @@ struct State {
     toolbar: Option<Toolbar>,
     pressed_tool: Option<Tool>,
     color_key_down: bool,
+    scroll_rejected: bool,
     view: Option<View>,
     result: Rc<Cell<Option<Result<Outcome>>>>,
     finished: Rc<Cell<bool>>,
@@ -109,6 +111,7 @@ impl Overlay {
             toolbar,
             pressed_tool: None,
             color_key_down: false,
+            scroll_rejected: false,
             view: None,
             result: result.clone(),
             finished: finished.clone(),
@@ -192,7 +195,19 @@ impl State {
             Event::KeyDown(Key::Escape) | Event::RightUp | Event::Close => Input::Cancel,
             _ => return,
         };
-        match self.selection.on(input) {
+        if matches!(event, Event::LeftDown(_)) || matches!(input, Input::Mode(_)) {
+            self.scroll_rejected = false;
+        }
+        let outcome = self.selection.on(input).filter(|outcome| {
+            if let Outcome::Scroll(area) = *outcome
+                && self.scroll_height(area) == ScrollHeight::TooShort
+            {
+                self.scroll_rejected = true;
+                return false;
+            }
+            true
+        });
+        match outcome {
             Some(outcome) => self.finish(Ok(outcome)),
             None => {
                 let mode = self.selection.mode();
@@ -210,6 +225,13 @@ impl State {
 
     fn tool_at(&self, p: Point) -> Option<Tool> {
         self.toolbar.as_ref()?.hit(p)
+    }
+
+    fn scroll_height(&self, area: Rect) -> ScrollHeight {
+        area.intersect(&self.snapshot.image.bounds())
+            .map_or(ScrollHeight::TooShort, |area| {
+                scroll_height(area, &self.monitors)
+            })
     }
 
     fn over_toolbar(&self, p: Point) -> bool {
@@ -261,11 +283,25 @@ impl State {
         else {
             return Ok(());
         };
-        if let Some(area) = self.selection.area() {
+        let area = self.selection.area();
+        let scroll_height = (mode == Mode::Scroll)
+            .then(|| area.map(|area| self.scroll_height(area)))
+            .flatten();
+        let warning = matches!(
+            scroll_height,
+            Some(ScrollHeight::TooShort | ScrollHeight::BelowRecommended)
+        ) || (mode == Mode::Scroll && self.scroll_rejected);
+        if let Some(area) = area {
             canvas.draw(screen, area);
-            canvas.outline(area, OUTLINE_WIDTH * scale, OVERLAY_ACCENT)?;
+            let edge = if warning {
+                DARK.warning
+            } else {
+                OVERLAY_ACCENT
+            };
+            canvas.outline(area, OUTLINE_WIDTH * scale, edge)?;
             draw_size(canvas, area, visible, scale)?;
         }
+        let scroll_hint;
         draw_hint(
             canvas,
             visible,
@@ -273,8 +309,29 @@ impl State {
             match mode {
                 Mode::Capture => HINT,
                 Mode::Color => PICK_HINT,
-                Mode::Scroll => "Kéo chọn vùng sẽ cuộn  ·  Enter cả màn hình  ·  Esc hủy",
+                Mode::Scroll => {
+                    scroll_hint = match scroll_height {
+                        Some(ScrollHeight::TooShort) => {
+                            format!("Kéo vùng cao ít nhất {SCROLL_MIN_HEIGHT_PERCENT}% màn hình")
+                        }
+                        _ if self.scroll_rejected => {
+                            format!(
+                                "Vùng quá thấp. Kéo lại vùng cao ít nhất {SCROLL_MIN_HEIGHT_PERCENT}% màn hình"
+                            )
+                        }
+                        Some(ScrollHeight::BelowRecommended) => {
+                            format!(
+                                "Có thể chụp. Nên chọn từ {SCROLL_RECOMMENDED_HEIGHT_PERCENT}% để cuộn nhanh hơn"
+                            )
+                        }
+                        _ => format!(
+                            "Kéo chọn vùng từ {SCROLL_MIN_HEIGHT_PERCENT}% chiều cao  ·  Enter cả màn hình  ·  Esc hủy"
+                        ),
+                    };
+                    &scroll_hint
+                }
             },
+            if warning { DARK.warning } else { WHITE },
         )?;
         if picking && !self.over_toolbar(cursor) {
             self.draw_color(canvas, cursor, visible, scale)?;
@@ -343,6 +400,32 @@ impl State {
             },
             Color::new(0xC4D0E2, 1.0),
         )
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ScrollHeight {
+    TooShort,
+    BelowRecommended,
+    Recommended,
+}
+
+fn scroll_height(area: Rect, monitors: &[Monitor]) -> ScrollHeight {
+    let Some(monitor) = monitors
+        .iter()
+        .find(|monitor| monitor.area.contains(area.center()))
+        .or(monitors.first())
+    else {
+        return ScrollHeight::Recommended;
+    };
+    let selected = i64::from(area.height()) * 100;
+    let display = i64::from(monitor.area.height());
+    if selected < display * SCROLL_MIN_HEIGHT_PERCENT {
+        ScrollHeight::TooShort
+    } else if selected < display * SCROLL_RECOMMENDED_HEIGHT_PERCENT {
+        ScrollHeight::BelowRecommended
+    } else {
+        ScrollHeight::Recommended
     }
 }
 
@@ -463,14 +546,14 @@ impl Label {
         })
     }
 
-    fn draw(&self, canvas: &Canvas, at: Point) -> Result<()> {
+    fn draw(&self, canvas: &Canvas, at: Point, color: Color) -> Result<()> {
         let area = Rect::new(at.x, at.y, at.x + self.width, at.y + self.height);
         canvas.fill_rounded(area, self.radius, OVERLAY_LABEL)?;
         let text_at = Point {
             x: at.x + self.padding,
             y: at.y + self.padding / 2,
         };
-        canvas.draw_text(&self.text, text_at, WHITE)
+        canvas.draw_text(&self.text, text_at, color)
     }
 }
 
@@ -485,21 +568,41 @@ fn draw_size(canvas: &Canvas, area: Rect, visible: Rect, scale: f32) -> Result<(
     } else {
         above
     };
-    label.draw(canvas, Point { x: area.left, y })
+    label.draw(canvas, Point { x: area.left, y }, WHITE)
 }
 
-fn draw_hint(canvas: &Canvas, visible: Rect, scale: f32, hint: &str) -> Result<()> {
+fn draw_hint(canvas: &Canvas, visible: Rect, scale: f32, hint: &str, color: Color) -> Result<()> {
     let label = Label::new(canvas, hint, scale)?;
     let at = Point {
         x: (visible.left + visible.right - label.width) / 2,
         y: visible.bottom - scaled(HINT_MARGIN, scale) - label.height,
     };
-    label.draw(canvas, at)
+    label.draw(canvas, at, color)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scroll_height_uses_the_selected_monitor_and_accepts_exact_thresholds() {
+        let first = Rect::new(0, 0, 1920, 1080);
+        let second = Rect::new(1920, 0, 3360, 1440);
+        let monitors = [first, second].map(|area| Monitor {
+            area,
+            work_area: area,
+            scale: 1.0,
+        });
+        let left = |height| scroll_height(Rect::new(0, 0, 100, height), &monitors);
+        assert_eq!(left(539), ScrollHeight::TooShort);
+        assert_eq!(left(540), ScrollHeight::BelowRecommended);
+        assert_eq!(left(755), ScrollHeight::BelowRecommended);
+        assert_eq!(left(756), ScrollHeight::Recommended);
+        assert_eq!(
+            scroll_height(Rect::new(2000, 0, 2100, 540), &monitors),
+            ScrollHeight::TooShort
+        );
+    }
 
     #[test]
     fn color_preview_stays_inside_the_monitor() {

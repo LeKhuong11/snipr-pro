@@ -15,6 +15,8 @@ pub const RECENT_LIMIT: usize = 5;
 
 /// Movement below this many pixels counts as a click, not a drag.
 pub const DRAG_THRESHOLD: i32 = 4;
+pub const SCROLL_MIN_HEIGHT_PERCENT: i64 = 50;
+pub const SCROLL_RECOMMENDED_HEIGHT_PERCENT: i64 = 70;
 /// Shapes smaller than this were a click, not a drag.
 pub const MIN_SHAPE_SIZE: i32 = 3;
 
