@@ -2,10 +2,12 @@
 //! is, and how it looks.
 
 use super::icons::{self, Icon};
+use super::render::BACKGROUNDS;
 use super::scaled;
 use crate::config::colors::{COLOR_NAMES, COLORS, SWATCH_EDGE, Theme, WHITE};
 use crate::config::layout::annotation::{WIDTH_NAMES, WIDTHS};
 use crate::config::layout::toolbar::*;
+use crate::document::Background;
 use crate::geometry::{Point, Rect};
 use crate::platform::Result;
 use crate::platform::d2d::{Canvas, Color};
@@ -136,7 +138,19 @@ pub enum Button {
     Solid,
     Pin,
     Save,
+    Background,
+    Palette(usize),
+    Padding(usize),
+    Round,
 }
+
+const PADDING_LABELS: [&str; 3] = ["Nhỏ", "Vừa", "Rộng"];
+const PALETTE_LABEL_WIDTH: i32 = 68;
+const PADDING_LABEL_WIDTH: i32 = 42;
+const BACKGROUND_BAR_HEIGHT: i32 = 46;
+const PALETTE_SIZE: i32 = 24;
+const PALETTE_BUTTON: i32 = 29;
+const PADDING_BUTTON: i32 = 44;
 
 impl Button {
     fn tip(self) -> Option<String> {
@@ -153,6 +167,10 @@ impl Button {
             Button::Solid => "Che bằng một màu".into(),
             Button::Pin => "Ghim ảnh lên trên mọi cửa sổ".into(),
             Button::Save => "Lưu thành file (Ctrl+S)".into(),
+            Button::Background => "Bật hoặc tắt nền đẹp".into(),
+            Button::Palette(i) => BACKGROUNDS[i].0.into(),
+            Button::Padding(i) => format!("Viền {} px", Background::PADDING[i]),
+            Button::Round => "Bật hoặc tắt bo góc ảnh".into(),
         })
     }
 }
@@ -166,6 +184,7 @@ pub struct Status {
     pub solid: Option<bool>,
     pub can_undo: bool,
     pub can_redo: bool,
+    pub background: Option<Background>,
     /// Image size and zoom.
     pub info: String,
     pub hovered: Option<Button>,
@@ -175,6 +194,7 @@ pub struct Status {
 pub struct Layout {
     scale: f32,
     pub top: Rect,
+    background_bar: Option<Rect>,
     /// The area between the bars.
     pub middle: Rect,
     pub bottom: Rect,
@@ -184,7 +204,13 @@ pub struct Layout {
 
 impl Layout {
     /// `with_redaction` adds the mosaic/solid choice.
-    pub fn new(width: i32, height: i32, scale: f32, with_redaction: bool) -> Self {
+    pub fn new(
+        width: i32,
+        height: i32,
+        scale: f32,
+        with_redaction: bool,
+        with_background: bool,
+    ) -> Self {
         let px = |size| scaled(size, scale);
         let top = Rect::new(0, 0, width, px(TOP_HEIGHT));
         let bottom = Rect::new(0, height - px(BOTTOM_HEIGHT), width, height);
@@ -216,15 +242,38 @@ impl Layout {
 
         let y = bottom.top + (bottom.height() - px(ACTION_HEIGHT)) / 2;
         let mut right = width - px(PADDING);
-        for button in [Button::Save, Button::Pin] {
+        for button in [Button::Save, Button::Pin, Button::Background] {
             let area = Rect::new(right - px(ACTION_BUTTON), y, right, y + px(ACTION_HEIGHT));
             buttons.push((button, area));
             right = area.left - px(6);
         }
+        let background_bar = with_background.then(|| {
+            let bar = Rect::new(0, top.bottom, width, top.bottom + px(BACKGROUND_BAR_HEIGHT));
+            let y = bar.top + (bar.height() - px(BUTTON_HEIGHT)) / 2;
+            let mut x = px(PADDING) + px(PALETTE_LABEL_WIDTH);
+            for (button, size) in (0..BACKGROUNDS.len())
+                .map(|i| (Button::Palette(i), PALETTE_BUTTON))
+                .chain((0..PADDING_LABELS.len()).map(|i| (Button::Padding(i), PADDING_BUTTON)))
+                .chain([(Button::Round, ACTION_BUTTON)])
+            {
+                if matches!(button, Button::Padding(0) | Button::Round) {
+                    x += px(GROUP_GAP);
+                }
+                if button == Button::Padding(0) {
+                    x += px(PADDING_LABEL_WIDTH);
+                }
+                let area = Rect::new(x, y, x + px(size), y + px(BUTTON_HEIGHT));
+                buttons.push((button, area));
+                x = area.right + px(2);
+            }
+            bar
+        });
+        let middle_top = background_bar.map_or(top.bottom, |bar| bar.bottom);
         Self {
             scale,
             top,
-            middle: Rect::new(0, top.bottom, width, bottom.top.max(top.bottom + 1)),
+            background_bar,
+            middle: Rect::new(0, middle_top, width, bottom.top.max(middle_top + 1)),
             bottom,
             buttons,
             separators,
@@ -250,6 +299,41 @@ impl Layout {
         canvas.fill(self.bottom, theme.surface)?;
         let line = |y| Rect::new(0, y, self.top.right, y + 1);
         canvas.fill(line(self.top.bottom - 1), theme.border)?;
+        if let Some(bar) = self.background_bar {
+            canvas.fill(bar, theme.surface)?;
+            canvas.fill(line(bar.bottom - 1), theme.border)?;
+            let first = self.area(Button::Padding(0));
+            let last = self.area(Button::Padding(PADDING_LABELS.len() - 1));
+            let inset = scaled(2, self.scale);
+            let segment = Rect::new(
+                first.left - inset,
+                first.top,
+                last.right + inset,
+                last.bottom,
+            );
+            canvas.fill_rounded(segment, 7.0 * self.scale, theme.backdrop)?;
+            for x in [
+                first.left - scaled(PADDING_LABEL_WIDTH + GROUP_GAP / 2, self.scale),
+                last.right + scaled(GROUP_GAP / 2, self.scale),
+            ] {
+                let gap = scaled(12, self.scale);
+                canvas.fill(
+                    Rect::new(x, bar.top + gap, x + 1, bar.bottom - gap),
+                    theme.border,
+                )?;
+            }
+            for (label, x) in [
+                ("Màu nền:", scaled(PADDING, self.scale)),
+                (
+                    "Viền:",
+                    self.area(Button::Padding(0)).left - scaled(PADDING_LABEL_WIDTH, self.scale),
+                ),
+            ] {
+                let text = canvas.text(label, FONT_SIZE * self.scale)?;
+                let y = (bar.top + bar.bottom - text.height) / 2;
+                canvas.draw_text(&text, Point { x, y }, theme.muted)?;
+            }
+        }
         canvas.fill(line(self.bottom.top), theme.border)?;
         let inset = self.top.height() / 4;
         for x in &self.separators {
@@ -278,6 +362,10 @@ impl Layout {
             Button::Width(i) => i == status.width,
             Button::Mosaic => status.solid == Some(false),
             Button::Solid => status.solid == Some(true),
+            Button::Background => status.background.is_some(),
+            Button::Palette(i) => status.background.is_some_and(|bg| bg.palette == i),
+            Button::Padding(i) => status.background.is_some_and(|bg| bg.padding == i),
+            Button::Round => status.background.is_some_and(|bg| bg.rounded),
             _ => false,
         };
         let is_hovered = status.hovered == Some(button);
@@ -345,6 +433,64 @@ impl Layout {
             }
             Button::Pin => self.draw_text_button(canvas, theme, "Ghim", area, false, is_hovered),
             Button::Save => self.draw_text_button(canvas, theme, "Lưu", area, false, is_hovered),
+            Button::Background => {
+                self.draw_text_button(canvas, theme, "Nền đẹp", area, is_on, is_hovered)
+            }
+            Button::Palette(i) => {
+                let swatch = centered(area, scaled(PALETTE_SIZE, self.scale));
+                let radius = 6.0 * self.scale;
+                if is_on || is_hovered {
+                    let edge = if is_on { theme.accent } else { theme.muted };
+                    let ring = swatch.expand(scaled(2, self.scale));
+                    canvas.stroke_rounded(ring, radius + self.scale, 1.5 * self.scale, edge)?;
+                }
+                canvas.fill_gradient(swatch, radius, BACKGROUNDS[i].1)?;
+                canvas.stroke_rounded(swatch, radius, 1.0, SWATCH_EDGE)
+            }
+            Button::Padding(i) => {
+                if is_on || is_hovered {
+                    canvas.fill_rounded(
+                        area.expand(-scaled(3, self.scale)),
+                        radius,
+                        theme.hover,
+                    )?;
+                }
+                let text = if is_on || is_hovered {
+                    theme.text
+                } else {
+                    theme.muted
+                };
+                self.center_label(canvas, PADDING_LABELS[i], area, text)
+            }
+            Button::Round => {
+                let side = scaled(13, self.scale);
+                let left = area.left + scaled(5, self.scale);
+                let top = area.center().y - side / 2;
+                let check = Rect::new(left, top, left + side, top + side);
+                if is_on {
+                    canvas.fill_rounded(check, 3.0 * self.scale, theme.accent)?;
+                    let at = |x, y| (left as f32 + x * self.scale, top as f32 + y * self.scale);
+                    canvas.stroke_path(
+                        &[at(3.0, 7.0), at(5.5, 9.5), at(10.0, 4.0)],
+                        1.5 * self.scale,
+                        WHITE,
+                    )?;
+                } else {
+                    let edge = if is_hovered {
+                        theme.muted
+                    } else {
+                        theme.border
+                    };
+                    canvas.stroke_rounded(check, 3.0 * self.scale, self.scale, edge)?;
+                }
+                let label = Rect::new(
+                    check.right + scaled(3, self.scale),
+                    area.top,
+                    area.right,
+                    area.bottom,
+                );
+                self.center_label(canvas, "Bo góc", label, theme.text)
+            }
         }
     }
 
@@ -372,6 +518,10 @@ impl Layout {
         };
         canvas.fill_rounded(area, radius, edge)?;
         canvas.fill_rounded(area.expand(-1), radius - 1.0, back)?;
+        self.center_label(canvas, text, area, color)
+    }
+
+    fn center_label(&self, canvas: &Canvas, text: &str, area: Rect, color: Color) -> Result<()> {
         let text = canvas.text(text, FONT_SIZE * self.scale)?;
         let at = Point {
             x: (area.left + area.right - text.width) / 2,
@@ -384,7 +534,7 @@ impl Layout {
         let room = Rect::new(
             scaled(PADDING, self.scale),
             self.bottom.top,
-            self.area(Button::Pin).left - scaled(PADDING, self.scale),
+            self.area(Button::Background).left - scaled(PADDING, self.scale),
             self.bottom.bottom,
         );
         let mut x = room.left;
@@ -415,7 +565,7 @@ impl Layout {
             .min(self.top.right - width - padding)
             .max(padding);
         let top = if area.top < self.middle.top {
-            self.top.bottom + padding / 2
+            self.middle.top + padding / 2
         } else {
             self.bottom.top - height - padding / 2
         };
@@ -445,10 +595,12 @@ mod tests {
     fn every_button_fits_the_smallest_window_and_is_clickable() {
         for scale in [1.0, 1.25, 1.5, 2.0] {
             let (width, height) = (scaled(MIN_WIDTH, scale), scaled(400, scale));
-            let layout = Layout::new(width, height, scale, true);
+            let layout = Layout::new(width, height, scale, true, true);
             for (button, area) in &layout.buttons {
-                let bar = if area.top < layout.middle.top {
+                let bar = if area.top < layout.top.bottom {
                     layout.top
+                } else if area.top < layout.middle.top {
+                    layout.background_bar.unwrap()
                 } else {
                     layout.bottom
                 };

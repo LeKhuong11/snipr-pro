@@ -12,7 +12,7 @@ use crate::config::colors::{COLORS, CROP_DIM, TEXT_SELECTION_ALPHA, WHITE};
 use crate::config::layout::annotation::WIDTHS;
 use crate::config::layout::editor::*;
 use crate::config::layout::toolbar::{BOTTOM_HEIGHT, MIN_WIDTH, TOP_HEIGHT};
-use crate::document::{Document, Edits};
+use crate::document::{Background, Document, Edits};
 use crate::export;
 use crate::geometry::{Point, Rect};
 use crate::image::Image;
@@ -57,6 +57,7 @@ impl Editor {
             is_fitted: true,
             canvas: None,
             picture: None,
+            last_background: Background::default(),
             tool: Tool::Select,
             selected: None,
             action: Action::None,
@@ -161,6 +162,7 @@ struct State {
     canvas: Option<Canvas>,
     /// The image with its redactions, and the redactions it was made with.
     picture: Option<(Texture, Vec<Annotation>)>,
+    last_background: Background,
     tool: Tool,
     selected: Option<usize>,
     action: Action,
@@ -253,7 +255,23 @@ impl State {
 
     fn layout(&self) -> Layout {
         let (width, height) = self.size;
-        Layout::new(width, height, self.scale, self.solid().is_some())
+        Layout::new(
+            width,
+            height,
+            self.scale,
+            self.solid().is_some(),
+            self.document.is_some(),
+        )
+    }
+
+    fn background(&self) -> Option<Background> {
+        self.document.as_ref()?.edits().background
+    }
+
+    fn framed_crop(&self, document: &Document) -> Rect {
+        document
+            .crop()
+            .expand(self.background().map_or(0, Background::inset))
     }
 
     /// Where the image may be shown.
@@ -271,10 +289,11 @@ impl State {
     fn place_image(&mut self) {
         let room = self.room();
         if let Some(document) = &self.document {
+            let area = self.framed_crop(document);
             if self.is_fitted {
-                self.view = View::fit(document.crop(), room);
+                self.view = View::fit(area, room);
             } else {
-                self.view.keep_in(document.crop(), room);
+                self.view.keep_in(area, room);
             }
         }
     }
@@ -293,7 +312,7 @@ impl State {
             self.view.scroll(dx * step, dy * step);
         }
         if let Some(document) = &self.document {
-            self.view.keep_in(document.crop(), self.room());
+            self.view.keep_in(self.framed_crop(document), self.room());
         }
     }
 
@@ -316,10 +335,13 @@ impl State {
     fn undo_or_redo(&mut self, step: fn(&mut Document)) {
         if let Some(document) = &mut self.document {
             let crop = document.crop();
+            let background = document.edits().background;
             step(document);
             self.selected = None;
             if document.crop() != crop {
                 self.is_fitted = true;
+            }
+            if document.crop() != crop || document.edits().background != background {
                 self.place_image();
             }
         }
@@ -586,11 +608,43 @@ impl State {
             Button::Solid => self.set_solid(true),
             Button::Pin => return self.pin(window),
             Button::Save => return self.save(window),
+            Button::Background | Button::Palette(_) | Button::Padding(_) | Button::Round => {
+                self.change_background(button);
+            }
         }
         Ok(())
     }
 
+    fn change_background(&mut self, button: Button) {
+        let Some(document) = &mut self.document else {
+            return;
+        };
+        let current = document.edits().background;
+        let mut background = current.unwrap_or(self.last_background);
+        let next = match button {
+            Button::Background if current.is_some() => None,
+            Button::Background => Some(background),
+            Button::Palette(i) => {
+                background.palette = i;
+                Some(background)
+            }
+            Button::Padding(i) => {
+                background.padding = i;
+                Some(background)
+            }
+            Button::Round => {
+                background.rounded = current.is_none() || !background.rounded;
+                Some(background)
+            }
+            _ => return,
+        };
+        self.last_background = background;
+        document.edit(|edits| edits.background = next);
+        self.place_image();
+    }
+
     fn show(&mut self, document: Document) {
+        self.last_background = document.edits().background.unwrap_or_default();
         self.copied = Some(document.edits().clone());
         self.document = Some(document);
         self.is_fitted = true;
@@ -976,30 +1030,48 @@ impl State {
             return self.draw_empty(canvas);
         };
 
+        let background = self.background();
         canvas.clip(layout.middle);
-        self.place(canvas);
-        canvas.clip(document.crop());
-        if self.view.zoom < 1.0 {
-            canvas.draw_scaled(picture, document.image.bounds());
-        } else {
-            canvas.draw(picture, document.crop());
-        }
-        for a in annotations {
-            render::draw(canvas, a)?;
-        }
-        if let Action::Crop { area, .. } = &self.action {
-            dim_around(canvas, document.crop(), *area)?;
-        }
+        let drawn = (|| {
+            self.place(canvas);
+            const FRAME_RADIUS: f32 = 12.0;
+            if let Some(background) = background {
+                let mut shadow = document.crop().expand(background.inset() + 3);
+                shadow.top += 5;
+                shadow.bottom += 5;
+                canvas.fill_rounded(shadow, FRAME_RADIUS + 3.0, Color::new(0x000000, 0.12))?;
+            }
+            render::draw_background(canvas, document.crop(), background, FRAME_RADIUS, || {
+                if self.view.zoom < 1.0 {
+                    canvas.draw_scaled(picture, document.image.bounds());
+                } else {
+                    canvas.draw(picture, document.crop());
+                }
+                for a in annotations {
+                    render::draw(canvas, a)?;
+                }
+                if let Action::Crop { area, .. } = &self.action {
+                    dim_around(canvas, document.crop(), *area)?;
+                }
+                if background.is_some() {
+                    self.draw_typing(canvas)?;
+                }
+                Ok(())
+            })?;
+            if background.is_none() {
+                self.draw_typing(canvas)?;
+            }
+            canvas.place(1.0, 0.0, 0.0);
+            self.draw_handles(canvas, annotations)
+        })();
         canvas.unclip();
-        self.draw_typing(canvas)?;
-        canvas.place(1.0, 0.0, 0.0);
-        self.draw_handles(canvas, annotations)?;
-        canvas.unclip();
+        drawn?;
 
         let crop = match &self.action {
             Action::Crop { area, .. } => area.intersect(&document.crop()).unwrap_or(*area),
             _ => document.crop(),
         };
+        let output = crop.expand(background.map_or(0, Background::inset));
         let zoom = (self.view.zoom * 100.0).round();
         let shown = self.selected_annotation();
         let style = self.shared.settings();
@@ -1018,7 +1090,8 @@ impl State {
             solid: self.solid(),
             can_undo: document.can_undo(),
             can_redo: document.can_redo(),
-            info: format!("{} × {}   {zoom}%", crop.width(), crop.height()),
+            background,
+            info: format!("{} × {}   {zoom}%", output.width(), output.height()),
             hovered: self.hovered,
         };
         layout.draw(canvas, theme, &status)

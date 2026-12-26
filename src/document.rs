@@ -6,6 +6,31 @@ use crate::annotation::{Annotation, Shape};
 use crate::geometry::{Point, Rect};
 use crate::image::Image;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Background {
+    pub palette: usize,
+    pub padding: usize,
+    pub rounded: bool,
+}
+
+impl Background {
+    pub const PADDING: [i32; 3] = [16, 28, 44];
+
+    pub fn inset(self) -> i32 {
+        Self::PADDING[self.padding]
+    }
+}
+
+impl Default for Background {
+    fn default() -> Self {
+        Self {
+            palette: 0,
+            padding: 1,
+            rounded: true,
+        }
+    }
+}
+
 /// Everything an undo step restores.
 #[derive(Clone, PartialEq)]
 pub struct Edits {
@@ -13,6 +38,7 @@ pub struct Edits {
     /// The part of the image to keep. The rest is only cut off on export, so
     /// cropping can be undone.
     pub crop: Rect,
+    pub background: Option<Background>,
 }
 
 pub struct Document {
@@ -31,6 +57,7 @@ impl Document {
         let edits = Edits {
             annotations: Vec::new(),
             crop: image.bounds(),
+            background: None,
         };
         Self {
             exported: edits.clone(),

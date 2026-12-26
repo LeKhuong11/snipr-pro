@@ -4,12 +4,28 @@
 use crate::annotation::{Annotation, Redaction, Shape};
 use crate::config::colors::{COUNTER_DARK, COUNTER_LIGHT, HIGHLIGHT_ALPHA};
 use crate::config::layout::annotation::*;
-use crate::document::Document;
+use crate::document::{Background, Document};
 use crate::geometry::{Point, Rect};
 use crate::image::Image;
 use crate::platform::Result;
 use crate::platform::d2d::{Canvas, Color, Graphics};
 use crate::redact;
+
+pub const BACKGROUNDS: [(&str, &[(f32, u32)]); 7] = [
+    (
+        "Sương xanh",
+        &[(0.0, 0xDCE8FC), (0.5, 0xC4D7F7), (1.0, 0xE0ECFF)],
+    ),
+    ("Oải hương", &[(0.0, 0xE9DEFA), (1.0, 0xD5E4FB)]),
+    ("Bạc hà", &[(0.0, 0xD8F3DC), (1.0, 0xCDEAE8)]),
+    (
+        "Hồng phấn",
+        &[(0.0, 0xFDE2E4), (0.55, 0xFAD2E1), (1.0, 0xEBE4F5)],
+    ),
+    ("Hoàng hôn nhẹ", &[(0.0, 0xFFECD2), (1.0, 0xFCB69F)]),
+    ("Cát ấm", &[(0.0, 0xF5F0EA), (1.0, 0xE3D5CA)]),
+    ("Xám tối giản", &[(0.0, 0x334155), (1.0, 0x1E293B)]),
+];
 
 /// The image as others may see it: one flat, cropped picture without layers,
 /// history or anything of what was below a redaction.
@@ -21,7 +37,49 @@ pub fn flatten(graphics: &Graphics, document: &Document) -> Result<Image> {
             .iter()
             .try_for_each(|a| draw(canvas, a))
     })?;
-    Ok(whole.crop(document.crop()).unwrap_or(whole))
+    let cropped = whole.crop(document.crop()).unwrap_or(whole);
+    let Some(background) = document.edits().background else {
+        return Ok(cropped);
+    };
+    let inset = background.inset();
+    let width = cropped.width + inset * 2;
+    let height = cropped.height + inset * 2;
+    let framed = Image {
+        width,
+        height,
+        pixels: vec![0; width as usize * height as usize * 4],
+    };
+    graphics.draw_on(&framed, |canvas| {
+        let area = framed.bounds().expand(-inset);
+        let picture = canvas.texture(&cropped)?;
+        draw_background(canvas, area, Some(background), 0.0, || {
+            canvas.draw_scaled(&picture, area);
+            Ok(())
+        })
+    })
+}
+
+pub fn draw_background(
+    canvas: &Canvas,
+    crop: Rect,
+    background: Option<Background>,
+    frame_radius: f32,
+    draw_content: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    if let Some(background) = background {
+        canvas.fill_gradient(
+            crop.expand(background.inset()),
+            frame_radius,
+            BACKGROUNDS[background.palette].1,
+        )?;
+        if background.rounded {
+            return canvas.with_rounded_clip(crop, 10.0, draw_content);
+        }
+    }
+    canvas.clip(crop);
+    let result = draw_content();
+    canvas.unclip();
+    result
 }
 
 /// The image with only its redactions applied; they lie below everything else.
@@ -166,12 +224,15 @@ mod tests {
         process::init_com();
         let graphics = Graphics::new().unwrap();
         for how in [Redaction::Mosaic, Redaction::Solid] {
-            let export = |shift| {
-                let document = annotated(page(shift), how);
-                png::encode(&flatten(&graphics, &document).unwrap()).unwrap()
-            };
             assert_ne!(page(0), page(1));
-            assert_eq!(export(0), export(1));
+            for background in [None, Some(Background::default())] {
+                let export = |shift| {
+                    let mut document = annotated(page(shift), how);
+                    document.edit(|e| e.background = background);
+                    png::encode(&flatten(&graphics, &document).unwrap()).unwrap()
+                };
+                assert_eq!(export(0), export(1));
+            }
         }
     }
 
@@ -193,6 +254,34 @@ mod tests {
         let color = |x, y| image.hex_color(Point { x, y }).unwrap();
         assert_eq!(color(15, 5), "#2F6FED");
         assert_eq!(color(15, 12), "#FFFFFF");
+    }
+
+    #[test]
+    fn background_wraps_the_crop_and_rounds_image_corners() {
+        process::init_com();
+        let graphics = Graphics::new().unwrap();
+        let mut document = Document::new(page(0), String::new());
+        let mut background = Background {
+            padding: 0,
+            ..Background::default()
+        };
+        document.edit(|e| {
+            e.crop = Rect::new(0, 0, 30, 20);
+            e.background = Some(background);
+        });
+        let padded = flatten(&graphics, &document).unwrap();
+        assert_eq!((padded.width, padded.height), (62, 52));
+        let color = |image: &Image, x, y| image.hex_color(Point { x, y }).unwrap();
+        assert_ne!(color(&padded, 0, 0), color(&padded, 61, 51));
+        assert_ne!(color(&padded, 16, 16), "#FFFFFF");
+        assert_eq!(color(&padded, 31, 26), "#FFFFFF");
+
+        background.rounded = false;
+        document.edit(|e| e.background = Some(background));
+        let square = flatten(&graphics, &document).unwrap();
+        assert_eq!(color(&square, 16, 16), "#FFFFFF");
+        document.undo();
+        assert_eq!(flatten(&graphics, &document).unwrap(), padded);
     }
 
     #[test]

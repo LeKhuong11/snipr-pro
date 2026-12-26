@@ -1,6 +1,7 @@
 //! A small safe drawing layer over Direct2D and DirectWrite.
 //! One drawing unit is one physical pixel.
 
+use std::cell::RefCell;
 use std::ops::Range;
 
 use windows::Win32::Foundation::D2DERR_RECREATE_TARGET;
@@ -12,7 +13,7 @@ use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICImagingFactory,
 };
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
-use windows::core::{BOOL, Result, w};
+use windows::core::{BOOL, Interface, Result, w};
 use windows_numerics::{Matrix3x2, Vector2};
 
 use super::window::WindowRef;
@@ -135,6 +136,7 @@ impl Graphics {
             d2d: self.d2d.clone(),
             dwrite: self.dwrite.clone(),
             round,
+            clip_layer: RefCell::new(None),
         })
     }
 
@@ -301,6 +303,7 @@ pub struct Canvas {
     d2d: ID2D1Factory,
     dwrite: IDWriteFactory,
     round: ID2D1StrokeStyle,
+    clip_layer: RefCell<Option<ID2D1Layer>>,
 }
 
 // SAFETY (all blocks below): the interfaces are valid for the life of `self`, every
@@ -370,6 +373,45 @@ impl Canvas {
     pub fn unclip(&self) {
         // SAFETY: see the note on this impl.
         unsafe { self.target.PopAxisAlignedClip() };
+    }
+
+    pub fn with_rounded_clip(
+        &self,
+        area: Rect,
+        radius: f32,
+        draw: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        let radius = radius.min(area.width().min(area.height()) as f32 / 2.0);
+        // SAFETY: the geometry and layer belong to this canvas's factory and
+        // target, and the mask stays alive until the layer has been popped.
+        unsafe {
+            let geometry = self
+                .d2d
+                .CreateRoundedRectangleGeometry(&D2D1_ROUNDED_RECT {
+                    rect: rect_f(area),
+                    radiusX: radius,
+                    radiusY: radius,
+                })?
+                .cast::<ID2D1Geometry>()?;
+            let mut cached = self.clip_layer.borrow_mut();
+            let layer = match &*cached {
+                Some(layer) => layer,
+                None => cached.insert(self.target.CreateLayer(None)?),
+            };
+            let mut parameters = D2D1_LAYER_PARAMETERS {
+                contentBounds: rect_f(area),
+                geometricMask: std::mem::ManuallyDrop::new(Some(geometry)),
+                maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                maskTransform: Matrix3x2::identity(),
+                opacity: 1.0,
+                ..Default::default()
+            };
+            self.target.PushLayer(&parameters, layer);
+            let result = draw();
+            self.target.PopLayer();
+            std::mem::ManuallyDrop::drop(&mut parameters.geometricMask);
+            result
+        }
     }
 
     /// Call when the window changed size.
@@ -471,6 +513,49 @@ impl Canvas {
             self.target
                 .FillRectangle(&rect_f(area), &self.brush(color)?)
         };
+        Ok(())
+    }
+
+    pub fn fill_gradient(&self, area: Rect, radius: f32, stops: &[(f32, u32)]) -> Result<()> {
+        let stops: Vec<_> = stops
+            .iter()
+            .map(|&(position, rgb)| D2D1_GRADIENT_STOP {
+                position,
+                color: Color::new(rgb, 1.0).into(),
+            })
+            .collect();
+        let start = vector(Point {
+            x: area.left,
+            y: area.top,
+        });
+        let length = (area.width() + area.height()) as f32 / 2.0;
+        // SAFETY: the stops and the brush properties live through their calls.
+        unsafe {
+            let stops = self.target.CreateGradientStopCollection(
+                &stops,
+                D2D1_GAMMA_2_2,
+                D2D1_EXTEND_MODE_CLAMP,
+            )?;
+            let brush = self.target.CreateLinearGradientBrush(
+                &D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                    startPoint: start,
+                    endPoint: Vector2 {
+                        x: start.x + length,
+                        y: start.y + length,
+                    },
+                },
+                None,
+                &stops,
+            )?;
+            self.target.FillRoundedRectangle(
+                &D2D1_ROUNDED_RECT {
+                    rect: rect_f(area),
+                    radiusX: radius,
+                    radiusY: radius,
+                },
+                &brush,
+            );
+        }
         Ok(())
     }
 
