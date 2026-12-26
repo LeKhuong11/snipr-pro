@@ -48,9 +48,6 @@ fn draw_on_grid(canvas: &Canvas, icon: Icon, color: Color) -> Result<()> {
             canvas.stroke_rounded(Rect::new(2, 6, 18, 17), 2.0, STROKE, color)?;
             canvas.stroke_ellipse(Rect::new(7, 8, 13, 14), STROKE, color)?;
         }
-        Icon::ScrollCapture => {
-            canvas.stroke_rounded(Rect::new(3, 2, 17, 18), 2.0, STROKE, color)?;
-        }
         Icon::Counter => canvas.stroke_ellipse(circle, STROKE, color)?,
         Icon::Redact => {
             canvas.fill(Rect::new(3, 3, 10, 10), color)?;
@@ -112,7 +109,11 @@ fn lines(icon: Icon) -> &'static [Line] {
         ],
         Icon::Camera => &[&[(6.0, 6.0), (7.5, 3.0), (12.5, 3.0), (14.0, 6.0)]],
         Icon::ScrollCapture => &[
-            &[(10.0, 6.0), (10.0, 14.0)],
+            &[(3.0, 7.0), (3.0, 3.0), (7.0, 3.0)],
+            &[(13.0, 3.0), (17.0, 3.0), (17.0, 7.0)],
+            &[(17.0, 13.0), (17.0, 17.0), (13.0, 17.0)],
+            &[(7.0, 17.0), (3.0, 17.0), (3.0, 13.0)],
+            &[(10.0, 5.5), (10.0, 14.0)],
             &[(7.0, 11.0), (10.0, 14.0), (13.0, 11.0)],
         ],
         Icon::Eyedropper => &[
