@@ -6,6 +6,7 @@ pub mod overlay;
 pub mod pin;
 pub mod popup;
 mod render;
+pub mod scroll_capture;
 pub mod shared;
 mod theme;
 mod toolbar;

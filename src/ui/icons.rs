@@ -23,6 +23,7 @@ pub enum Icon {
     Counter,
     Crop,
     Camera,
+    ScrollCapture,
     Eyedropper,
     Close,
     Undo,
@@ -46,6 +47,9 @@ fn draw_on_grid(canvas: &Canvas, icon: Icon, color: Color) -> Result<()> {
         Icon::Camera => {
             canvas.stroke_rounded(Rect::new(2, 6, 18, 17), 2.0, STROKE, color)?;
             canvas.stroke_ellipse(Rect::new(7, 8, 13, 14), STROKE, color)?;
+        }
+        Icon::ScrollCapture => {
+            canvas.stroke_rounded(Rect::new(3, 2, 17, 18), 2.0, STROKE, color)?;
         }
         Icon::Counter => canvas.stroke_ellipse(circle, STROKE, color)?,
         Icon::Redact => {
@@ -107,6 +111,10 @@ fn lines(icon: Icon) -> &'static [Line] {
             &[(2.0, 6.0), (14.0, 6.0), (14.0, 18.0)],
         ],
         Icon::Camera => &[&[(6.0, 6.0), (7.5, 3.0), (12.5, 3.0), (14.0, 6.0)]],
+        Icon::ScrollCapture => &[
+            &[(10.0, 6.0), (10.0, 14.0)],
+            &[(7.0, 11.0), (10.0, 14.0), (13.0, 11.0)],
+        ],
         Icon::Eyedropper => &[
             &[
                 (3.0, 17.0),

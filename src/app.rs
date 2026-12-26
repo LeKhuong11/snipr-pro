@@ -14,10 +14,12 @@ use crate::platform::{Result, autostart, capture, clipboard, desktop, hotkey, pr
 use crate::recent::Recent;
 use crate::selection::Outcome;
 use crate::settings;
+use crate::stitch::Stitch;
 use crate::ui::editor::Editor;
 use crate::ui::overlay::{self, Overlay, Snapshot};
 use crate::ui::pin::Pin;
 use crate::ui::popup::{Next, Popup};
+use crate::ui::scroll_capture;
 use crate::ui::shared::{Request, Shared};
 use crate::update::{self, State, Updater};
 
@@ -323,6 +325,7 @@ impl App {
     }
 
     fn try_capture(&self, window: WindowRef) -> Result<()> {
+        let previous = window::foreground();
         if self.popup.take().is_some() {
             window::wait_for_screen_update();
         }
@@ -337,8 +340,55 @@ impl App {
                 Some(color) => clipboard::write_text(window, &color),
                 None => Ok(()),
             },
+            Outcome::Scroll(area) => self.scroll_capture(window, area, snapshot, previous),
             Outcome::Cancelled => Ok(()),
         }
+    }
+
+    fn scroll_capture(
+        &self,
+        window: WindowRef,
+        area: Rect,
+        snapshot: Rc<Snapshot>,
+        previous: Option<WindowRef>,
+    ) -> Result<()> {
+        let Some(area) = area.intersect(&snapshot.image.bounds()) else {
+            return Ok(());
+        };
+        if !Stitch::supports(area) {
+            self.tray
+                .notify("Vùng chụp cuộn quá nhỏ hoặc quá lớn. Hãy chọn lại vùng.");
+            return Ok(());
+        }
+        let region = area.offset(snapshot.origin.x, snapshot.origin.y);
+        // Start with the pixels the user selected, before restoring focus can repaint them.
+        let Some(first) = snapshot.image.crop(area) else {
+            return Ok(());
+        };
+        let monitors = snapshot.monitors.clone();
+        drop(snapshot);
+        let Some(monitor) = monitors
+            .iter()
+            .find(|m| m.area.contains(region.center()))
+            .or(monitors.first())
+        else {
+            return Ok(());
+        };
+        if let Some(previous) = previous {
+            previous.focus();
+        }
+        window::wait_for_screen_update();
+        if let Some(image) =
+            scroll_capture::run(self.graphics.clone(), region, first, &monitors, monitor)?
+        {
+            if clipboard::write_capture(window, &image).is_err() {
+                self.tray
+                    .notify("Đã chụp cuộn, nhưng chưa sao chép được ảnh.");
+            }
+            let document = Document::new(Rc::new(image), process::clock_time());
+            self.open_editor(Some(document), monitor);
+        }
+        Ok(())
     }
 
     /// Copies the capture, then shows the popup on the monitor it came from.

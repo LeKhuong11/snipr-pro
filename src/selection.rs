@@ -12,15 +12,23 @@ pub enum Input {
     /// Space held (`true`) or released.
     MoveFrame(bool),
     WholeMonitor,
-    ColorMode(bool),
+    Mode(Mode),
     Cancel,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Outcome {
     Area(Rect),
+    Scroll(Rect),
     Color(Point),
     Cancelled,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Capture,
+    Color,
+    Scroll,
 }
 
 pub struct Selection {
@@ -32,7 +40,7 @@ pub struct Selection {
     anchor: Option<Point>,
     dragging: bool,
     moving_frame: bool,
-    picking_color: bool,
+    mode: Mode,
 }
 
 impl Selection {
@@ -44,7 +52,7 @@ impl Selection {
             anchor: None,
             dragging: false,
             moving_frame: false,
-            picking_color: false,
+            mode: Mode::Capture,
         }
     }
 
@@ -52,8 +60,8 @@ impl Selection {
         self.cursor
     }
 
-    pub fn picking_color(&self) -> bool {
-        self.picking_color
+    pub fn mode(&self) -> Mode {
+        self.mode
     }
 
     pub fn monitor_under_cursor(&self) -> Option<Rect> {
@@ -65,11 +73,14 @@ impl Selection {
 
     /// The area that would be captured right now.
     pub fn area(&self) -> Option<Rect> {
-        if self.picking_color {
+        if self.mode == Mode::Color {
             return None;
         }
         if let (true, Some(anchor)) = (self.dragging, self.anchor) {
             return Some(Rect::spanning(anchor, self.cursor));
+        }
+        if self.mode == Mode::Scroll {
+            return None;
         }
         self.windows
             .iter()
@@ -89,7 +100,7 @@ impl Selection {
                 self.move_to(p);
                 // Ignore a release whose press happened before the overlay opened.
                 self.anchor?;
-                if self.picking_color {
+                if self.mode == Mode::Color {
                     self.anchor = None;
                     return self
                         .monitor_under_cursor()
@@ -98,20 +109,25 @@ impl Selection {
                 let area = self.area();
                 self.anchor = None;
                 self.dragging = false;
-                return area.map(Outcome::Area);
+                return area.map(if self.mode == Mode::Scroll {
+                    Outcome::Scroll
+                } else {
+                    Outcome::Area
+                });
             }
             Input::MoveFrame(held) => self.moving_frame = held,
-            Input::WholeMonitor if self.picking_color => {
-                return self
-                    .monitor_under_cursor()
-                    .map(|_| Outcome::Color(self.cursor));
+            Input::WholeMonitor => {
+                return self.monitor_under_cursor().map(|area| match self.mode {
+                    Mode::Color => Outcome::Color(self.cursor),
+                    Mode::Capture => Outcome::Area(area),
+                    Mode::Scroll => Outcome::Scroll(area),
+                });
             }
-            Input::WholeMonitor => return self.monitor_under_cursor().map(Outcome::Area),
-            Input::ColorMode(picking) => {
+            Input::Mode(mode) => {
                 self.anchor = None;
                 self.dragging = false;
                 self.moving_frame = false;
-                self.picking_color = picking;
+                self.mode = mode;
             }
             Input::Cancel => return Some(Outcome::Cancelled),
         }
@@ -221,13 +237,29 @@ mod tests {
         let mut s = selection();
         s.on(Input::Move(at(7, 30)));
         s.on(Input::Press(at(7, 30)));
-        s.on(Input::ColorMode(true));
+        s.on(Input::Mode(Mode::Color));
         assert_eq!(s.area(), None);
         assert_eq!(s.on(Input::Release(at(9, 30))), None);
         assert_eq!(click(&mut s, at(10, 30)), Some(Outcome::Color(at(10, 30))));
-        s.on(Input::ColorMode(false));
+        s.on(Input::Mode(Mode::Capture));
         assert_eq!(click(&mut s, at(200, 200)), Some(Outcome::Area(FRONT)));
         assert_eq!(s.on(Input::Cancel), Some(Outcome::Cancelled));
+    }
+
+    #[test]
+    fn scroll_mode_only_finishes_a_drawn_region_or_an_entire_monitor() {
+        let mut s = selection();
+        s.on(Input::Mode(Mode::Scroll));
+        assert_eq!(click(&mut s, at(200, 200)), None);
+        s.on(Input::Press(at(200, 200)));
+        assert_eq!(
+            s.on(Input::Release(at(300, 300))),
+            Some(Outcome::Scroll(Rect::new(200, 200, 301, 301)))
+        );
+        assert_eq!(
+            s.on(Input::WholeMonitor),
+            Some(Outcome::Scroll(LEFT_MONITOR))
+        );
     }
 
     #[test]

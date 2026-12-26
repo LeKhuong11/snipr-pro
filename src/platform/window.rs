@@ -7,7 +7,8 @@ use std::sync::OnceLock;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::{
-    CreateRectRgn, DeleteObject, InvalidateRect, ScreenToClient, UpdateWindow, ValidateRect,
+    CombineRgn, CreateRectRgn, DeleteObject, InvalidateRect, RGN_DIFF, RGN_ERROR, ScreenToClient,
+    SetWindowRgn, UpdateWindow, ValidateRect,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
@@ -107,6 +108,8 @@ pub enum Kind {
     Editor,
     /// Borderless and topmost, with adjustable opacity.
     Pin,
+    /// A layered, click-through guide with a hole for the live capture region.
+    ScrollGuide,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -237,11 +240,39 @@ impl WindowRef {
         let _ = unsafe { SetWindowPos(self.0, None, r.left, r.top, r.width(), r.height(), flags) };
     }
 
-    /// From 0.0 to 1.0. Only for `Kind::Pin`, which stays invisible without it.
+    /// From 0.0 to 1.0. Only for layered windows, which stay invisible without it.
     pub fn set_opacity(self, opacity: f32) {
         let alpha = (opacity * 255.0).round() as u8;
         // SAFETY: a stale handle only makes the call fail.
         let _ = unsafe { SetLayeredWindowAttributes(self.0, COLORREF(0), alpha, LWA_ALPHA) };
+    }
+
+    pub fn set_cutout(self, outer: Rect, hole: Rect) -> Result<()> {
+        // SAFETY: both regions are ours until SetWindowRgn takes ownership of the outer one.
+        unsafe {
+            let region = CreateRectRgn(outer.left, outer.top, outer.right, outer.bottom);
+            if region.is_invalid() {
+                return Err(windows::core::Error::from_hresult(
+                    windows::Win32::Foundation::E_FAIL,
+                ));
+            }
+            let cutout = CreateRectRgn(hole.left, hole.top, hole.right, hole.bottom);
+            let installed = if cutout.is_invalid() {
+                false
+            } else {
+                let combined = CombineRgn(Some(region), Some(region), Some(cutout), RGN_DIFF);
+                let _ = DeleteObject(cutout.into());
+                combined != RGN_ERROR && SetWindowRgn(self.0, Some(region), false) != 0
+            };
+            if installed {
+                Ok(())
+            } else {
+                let _ = DeleteObject(region.into());
+                Err(windows::core::Error::from_hresult(
+                    windows::Win32::Foundation::E_FAIL,
+                ))
+            }
+        }
     }
 
     /// 1.0 at 100% display scaling.
@@ -310,6 +341,16 @@ impl Window {
                 IDC_SIZEALL,
                 WS_POPUP,
                 WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED,
+            ),
+            Kind::ScrollGuide => (
+                w!("SniprPro.ScrollGuide"),
+                IDC_ARROW,
+                WS_POPUP,
+                WS_EX_TOOLWINDOW
+                    | WS_EX_TOPMOST
+                    | WS_EX_NOACTIVATE
+                    | WS_EX_LAYERED
+                    | WS_EX_TRANSPARENT,
             ),
         };
         let shared = Rc::new(Shared {
@@ -443,6 +484,12 @@ fn make_transparent(hwnd: HWND) -> Result<()> {
 pub fn wait_for_screen_update() {
     // SAFETY: a plain call.
     let _ = unsafe { DwmFlush() };
+}
+
+pub fn foreground() -> Option<WindowRef> {
+    // SAFETY: a plain query. Callers may use a stale handle only through checked wrappers.
+    let hwnd = unsafe { GetForegroundWindow() };
+    (!hwnd.is_invalid()).then_some(WindowRef(hwnd))
 }
 
 /// Mouse travel, in pixels, that turns a press into a drag.

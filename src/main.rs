@@ -12,6 +12,7 @@ mod recent;
 mod redact;
 mod selection;
 mod settings;
+mod stitch;
 mod temp_files;
 mod text_edit;
 mod ui;

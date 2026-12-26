@@ -13,7 +13,7 @@ use crate::platform::Result;
 use crate::platform::d2d::{Canvas, Color, Frame, Graphics, Text, Texture};
 use crate::platform::desktop::Monitor;
 use crate::platform::window::{self, Cursor, Event, Key, Kind, Window, WindowRef, pump_until};
-use crate::selection::{Input, Outcome, Selection};
+use crate::selection::{Input, Mode, Outcome, Selection};
 
 const HINT: &str =
     "Kéo chọn vùng  ·  Bấm chọn cửa sổ  ·  Enter cả màn hình  ·  Space dời khung  ·  Esc hủy";
@@ -21,15 +21,14 @@ const PICK_HINT: &str = "Bấm để sao chép mã màu  ·  C về chế độ 
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tool {
-    Capture,
-    Color,
+    Mode(Mode),
     Close,
 }
 
 struct Toolbar {
     area: Rect,
     scale: f32,
-    buttons: [(Tool, Rect); 3],
+    buttons: [(Tool, Rect); 4],
 }
 
 /// Loads the graphics driver and fonts ahead of time, which otherwise makes the
@@ -160,28 +159,31 @@ impl State {
                 let pressed = self.pressed_tool.take();
                 self.selection.on(Input::Move(p));
                 match pressed.filter(|tool| Some(*tool) == self.tool_at(p)) {
-                    Some(Tool::Capture) => Input::ColorMode(false),
-                    Some(Tool::Color) => Input::ColorMode(true),
+                    Some(Tool::Mode(mode)) => Input::Mode(mode),
                     Some(Tool::Close) => Input::Cancel,
                     None => Input::Move(p),
                 }
             }
-            Event::LeftUp(p) if self.selection.picking_color() && self.over_toolbar(p) => {
+            Event::LeftUp(p) if self.selection.mode() == Mode::Color && self.over_toolbar(p) => {
                 self.selection.on(Input::Move(p));
-                Input::ColorMode(true)
+                Input::Mode(Mode::Color)
             }
             Event::LeftUp(p) => Input::Release(p),
             Event::KeyDown(Key::Space) => Input::MoveFrame(true),
             Event::KeyUp(Key::Space) => Input::MoveFrame(false),
             Event::KeyDown(Key::Enter)
-                if !self.selection.picking_color()
+                if self.selection.mode() != Mode::Color
                     || !self.over_toolbar(self.selection.cursor()) =>
             {
                 Input::WholeMonitor
             }
             Event::KeyDown(Key::Char('C')) if !self.color_key_down && !window::ctrl_is_down() => {
                 self.color_key_down = true;
-                Input::ColorMode(!self.selection.picking_color())
+                Input::Mode(if self.selection.mode() == Mode::Color {
+                    Mode::Capture
+                } else {
+                    Mode::Color
+                })
             }
             Event::KeyUp(Key::Char('C')) => {
                 self.color_key_down = false;
@@ -193,9 +195,10 @@ impl State {
         match self.selection.on(input) {
             Some(outcome) => self.finish(Ok(outcome)),
             None => {
+                let mode = self.selection.mode();
                 window::set_cursor(if self.over_toolbar(self.selection.cursor()) {
                     Cursor::Arrow
-                } else if self.selection.picking_color() {
+                } else if mode == Mode::Color {
                     Cursor::Hidden
                 } else {
                     Cursor::Cross
@@ -240,7 +243,8 @@ impl State {
         let bounds = self.snapshot.image.bounds();
         canvas.draw(screen, bounds);
         let cursor = self.selection.cursor();
-        let picking = self.selection.picking_color();
+        let mode = self.selection.mode();
+        let picking = mode == Mode::Color;
         if !picking {
             canvas.fill(bounds, OVERLAY_DIM)?;
         }
@@ -266,13 +270,17 @@ impl State {
             canvas,
             visible,
             scale,
-            if picking { PICK_HINT } else { HINT },
+            match mode {
+                Mode::Capture => HINT,
+                Mode::Color => PICK_HINT,
+                Mode::Scroll => "Kéo chọn vùng sẽ cuộn  ·  Enter cả màn hình  ·  Esc hủy",
+            },
         )?;
         if picking && !self.over_toolbar(cursor) {
             self.draw_color(canvas, cursor, visible, scale)?;
         }
         if let Some(toolbar) = &self.toolbar {
-            toolbar.draw(canvas, cursor, picking)?;
+            toolbar.draw(canvas, cursor, mode)?;
         }
         Ok(())
     }
@@ -342,20 +350,24 @@ impl Toolbar {
     fn new(monitor: &Monitor) -> Self {
         let scale = monitor.scale;
         let px = |n| scaled(n, scale);
-        let widths = [px(86), px(104), px(32)];
+        let tools = [
+            (Tool::Mode(Mode::Capture), px(86)),
+            (Tool::Mode(Mode::Scroll), px(116)),
+            (Tool::Mode(Mode::Color), px(104)),
+            (Tool::Close, px(32)),
+        ];
         let pad = px(5);
-        let width = widths.iter().sum::<i32>() + pad * 4;
+        let width =
+            tools.iter().map(|(_, width)| width).sum::<i32>() + pad * (tools.len() as i32 + 1);
         let left = monitor.area.center().x - width / 2;
         let top = monitor.work_area.top + px(12);
         let height = px(34);
         let area = Rect::new(left, top, left + width, top + height + pad * 2);
         let mut x = left + pad;
-        let tools = [Tool::Capture, Tool::Color, Tool::Close];
-        let buttons = std::array::from_fn(|i| {
-            let width = widths[i];
+        let buttons = tools.map(|(tool, width)| {
             let button = Rect::new(x, top + pad, x + width, top + pad + height);
             x += width + pad;
-            (tools[i], button)
+            (tool, button)
         });
         Self {
             area,
@@ -370,35 +382,32 @@ impl Toolbar {
             .find_map(|&(tool, area)| area.contains(p).then_some(tool))
     }
 
-    fn draw(&self, canvas: &Canvas, cursor: Point, picking: bool) -> Result<()> {
+    fn draw(&self, canvas: &Canvas, cursor: Point, mode: Mode) -> Result<()> {
         let scale = self.scale;
         let px = |n| scaled(n, scale);
         canvas.fill_rounded(self.area, 11.0 * scale, OVERLAY_LABEL)?;
         canvas.stroke_rounded(self.area, 11.0 * scale, 1.0, Color::new(0x94A8C5, 0.6))?;
+        let radius = 7.0 * scale;
         for (tool, area) in self.buttons {
-            let active = tool == if picking { Tool::Color } else { Tool::Capture };
-            let hovered = area.contains(cursor);
-            let radius = 7.0 * scale;
-            if active || hovered {
-                let fill = if active {
-                    Color::new(0x254575, 1.0)
-                } else {
-                    Color::new(0x354153, 1.0)
-                };
-                canvas.fill_rounded(area, radius, fill)?;
-            }
-            if active {
+            if tool == Tool::Mode(mode) {
+                canvas.fill_rounded(area, radius, Color::new(0x254575, 1.0))?;
                 canvas.stroke_rounded(area, radius, 1.5 * scale, OVERLAY_ACCENT)?;
+            } else if area.contains(cursor) {
+                canvas.fill_rounded(area, radius, Color::new(0x354153, 1.0))?;
             }
             let (icon, label) = match tool {
-                Tool::Capture => (Icon::Camera, "Chụp"),
-                Tool::Color => (Icon::Eyedropper, "Lấy màu"),
-                Tool::Close => (Icon::Close, ""),
+                Tool::Mode(Mode::Capture) => (Icon::Camera, Some("Chụp")),
+                Tool::Mode(Mode::Color) => (Icon::Eyedropper, Some("Lấy màu")),
+                Tool::Mode(Mode::Scroll) => (Icon::ScrollCapture, Some("Chụp cuộn")),
+                Tool::Close => (Icon::Close, None),
             };
+            let label = label
+                .map(|label| canvas.text(label, 13.0 * scale))
+                .transpose()?;
             let size = px(18);
-            let text = canvas.text(label, 13.0 * scale)?;
-            let gap = if label.is_empty() { 0 } else { px(6) };
-            let left = area.center().x - (size + gap + text.width) / 2;
+            let gap = px(6);
+            let label_width = label.as_ref().map_or(0, |text| gap + text.width);
+            let left = area.center().x - (size + label_width) / 2;
             let top = area.center().y - size / 2;
             icons::draw(
                 canvas,
@@ -406,7 +415,7 @@ impl Toolbar {
                 Rect::new(left, top, left + size, top + size),
                 WHITE,
             )?;
-            if !label.is_empty() {
+            if let Some(text) = label {
                 canvas.draw_text(
                     &text,
                     Point {
@@ -508,6 +517,7 @@ mod tests {
             scale: 1.5,
         };
         let toolbar = Toolbar::new(&monitor);
+        assert!(toolbar.buttons[1].0 == Tool::Mode(Mode::Scroll));
         assert_eq!(toolbar.area.center().x, monitor.area.center().x);
         assert!(toolbar.area.top >= monitor.work_area.top);
         for (tool, button) in toolbar.buttons {
