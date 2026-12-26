@@ -42,6 +42,7 @@ pub fn run(
         result.clone(),
         done.clone(),
     )?;
+    // The guide paints synchronously and can end the session before controls open.
     if done.get() {
         return result.take().unwrap_or(Ok(None));
     }
@@ -64,6 +65,7 @@ pub fn run(
         state.on(window, event);
     })?;
     let window = control.handle();
+    // Keep wheel input with the app being captured.
     window.show_without_focus();
     window.start_timer(SAMPLE_MS);
     window::pump_until(|| done.get());
@@ -81,6 +83,7 @@ fn show_guide(
 ) -> Result<Window> {
     let desktop = desktop::virtual_screen();
     let bounds = Rect::new(0, 0, desktop.width(), desktop.height());
+    // Window regions use local coordinates, even on a desktop with a negative origin.
     let hole = region.offset(-desktop.left, -desktop.top);
     let mut canvas = None;
     let guide = Window::new(Kind::ScrollGuide, desktop, move |window, event| {
@@ -148,6 +151,7 @@ impl Placement {
                 return Self { area, ..fallback };
             }
         }
+        // Full-screen selections can leave no room outside the capture region.
         Self::at_top(preferred, region.center().x)
     }
 
@@ -218,9 +222,11 @@ impl State {
                 let pressed = self.pressed.take();
                 match pressed.filter(|action| Some(*action) == self.hit(at)) {
                     Some(Action::Cancel) => self.finish(window, Ok(None)),
+                    // Take one last sample in case scrolling ended between timer ticks.
                     Some(Action::Finish) => match self.sample(window, true) {
                         Err(error) => self.finish(window, Err(error)),
                         Ok(()) if self.status == Added::Gap && !self.finish_partial => {
+                            // Require confirmation before returning an incomplete image.
                             self.finish_partial = true;
                             window.redraw();
                         }
@@ -257,6 +263,7 @@ impl State {
         }
         let overlaps = self.region.intersect(&self.placement.area).is_some();
         if overlaps {
+            // Keep the buttons visible and clickable while the pointer is over them.
             if !finishing
                 && window::cursor_position().is_ok_and(|at| self.placement.area.contains(at))
             {
