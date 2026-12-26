@@ -31,6 +31,7 @@
 <img src="docs/images/popup.png" align="right" width="320" alt="Popup sau khi chụp">
 
 - 📸 Chụp vùng, cửa sổ hoặc cả màn hình
+- 📜 Chụp cuộn để ghép nội dung thành một ảnh dài
 - ✏️ Mũi tên, khung, bút, highlight, chữ, số thứ tự, cắt ảnh
 - 🔒 Che thông tin, người nhận không khôi phục được
 - 📌 Ghim ảnh nổi trên mọi cửa sổ
@@ -39,6 +40,8 @@
 - 🔄 Báo khi có bản mới, bấm một cái là cập nhật
 
 Sửa xong chỉ cần chuyển sang app khác và dán, ảnh đã được copy sẵn.
+
+Để chụp cuộn, chọn **Chụp cuộn** trên thanh công cụ chụp, chọn vùng rồi tự cuộn xuống. Bấm **Hoàn tất** để mở ảnh dài trong trình sửa.
 
 ## ⌨️ Phím tắt
 
