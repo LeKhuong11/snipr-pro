@@ -185,6 +185,7 @@ pub struct Status {
     pub can_undo: bool,
     pub can_redo: bool,
     pub background: Option<Background>,
+    pub padding_position: Option<f32>,
     /// Image size and zoom.
     pub info: String,
     pub hovered: Option<Button>,
@@ -312,6 +313,14 @@ impl Layout {
                 last.bottom,
             );
             canvas.fill_rounded(segment, 7.0 * self.scale, theme.backdrop)?;
+            if let Some(position) = status.padding_position {
+                let step = self.area(Button::Padding(1)).left - first.left;
+                let offset = (position * step as f32).round() as i32;
+                let mut indicator = first.expand(-scaled(3, self.scale));
+                indicator.left += offset;
+                indicator.right += offset;
+                canvas.fill_rounded(indicator, RADIUS * self.scale, theme.hover)?;
+            }
             for x in [
                 first.left - scaled(PADDING_LABEL_WIDTH + GROUP_GAP / 2, self.scale),
                 last.right + scaled(GROUP_GAP / 2, self.scale),
@@ -448,13 +457,6 @@ impl Layout {
                 canvas.stroke_rounded(swatch, radius, 1.0, SWATCH_EDGE)
             }
             Button::Padding(i) => {
-                if is_on || is_hovered {
-                    canvas.fill_rounded(
-                        area.expand(-scaled(3, self.scale)),
-                        radius,
-                        theme.hover,
-                    )?;
-                }
                 let text = if is_on || is_hovered {
                     theme.text
                 } else {

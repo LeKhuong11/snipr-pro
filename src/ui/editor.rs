@@ -2,6 +2,7 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use super::shared::{Request, Shared};
 use super::toolbar::{Button, Layout, Status, Tool};
@@ -22,6 +23,9 @@ use crate::platform::window::{self, Cursor, Event, Key, Kind, Window, WindowRef}
 use crate::platform::{Result, clipboard, decode, process};
 use crate::text_edit::TextEdit;
 use crate::view::View;
+
+const PADDING_TRANSITION: Duration = Duration::from_millis(180);
+const ANIMATION_FRAME_MS: u32 = 16;
 
 pub struct Editor {
     _window: Window,
@@ -58,6 +62,7 @@ impl Editor {
             canvas: None,
             picture: None,
             last_background: Background::default(),
+            padding_motion: None,
             tool: Tool::Select,
             selected: None,
             action: Action::None,
@@ -163,6 +168,7 @@ struct State {
     /// The image with its redactions, and the redactions it was made with.
     picture: Option<(Texture, Vec<Annotation>)>,
     last_background: Background,
+    padding_motion: Option<(f32, Instant)>,
     tool: Tool,
     selected: Option<usize>,
     action: Action,
@@ -177,6 +183,17 @@ impl State {
         let handled = match event {
             Event::Paint => self.on_paint(window),
             Event::Resized => Ok(()),
+            Event::Timer => {
+                if self
+                    .padding_motion
+                    .is_none_or(|(_, start)| start.elapsed() >= PADDING_TRANSITION)
+                {
+                    self.padding_motion = None;
+                    window.stop_timer();
+                }
+                self.place_image();
+                Ok(())
+            }
             Event::MouseMove(p) => self.mouse_move(window, p),
             Event::MouseLeave => {
                 self.mouse_inside = false;
@@ -245,6 +262,7 @@ impl State {
     }
 
     fn close(&mut self, window: WindowRef) {
+        window.stop_timer();
         window.hide();
         self.closed.set(true);
         match self.document.take() {
@@ -269,9 +287,24 @@ impl State {
     }
 
     fn framed_crop(&self, document: &Document) -> Rect {
-        document
-            .crop()
-            .expand(self.background().map_or(0, Background::inset))
+        document.crop().expand(self.preview_inset())
+    }
+
+    fn padding_position(&self) -> Option<f32> {
+        let target = self.background()?.padding as f32;
+        Some(self.padding_motion.map_or(target, |(from, start)| {
+            let t = (start.elapsed().as_secs_f32() / PADDING_TRANSITION.as_secs_f32()).min(1.0);
+            let eased = 1.0 - (1.0 - t).powi(3);
+            from + (target - from) * eased
+        }))
+    }
+
+    fn preview_inset(&self) -> i32 {
+        self.padding_position().map_or(0, |position| {
+            let left = Background::PADDING[position.floor() as usize] as f32;
+            let right = Background::PADDING[position.ceil() as usize] as f32;
+            (left + (right - left) * position.fract()).round() as i32
+        })
     }
 
     /// Where the image may be shown.
@@ -342,6 +375,7 @@ impl State {
                 self.is_fitted = true;
             }
             if document.crop() != crop || document.edits().background != background {
+                self.padding_motion = None;
                 self.place_image();
             }
         }
@@ -609,13 +643,14 @@ impl State {
             Button::Pin => return self.pin(window),
             Button::Save => return self.save(window),
             Button::Background | Button::Palette(_) | Button::Padding(_) | Button::Round => {
-                self.change_background(button);
+                self.change_background(window, button);
             }
         }
         Ok(())
     }
 
-    fn change_background(&mut self, button: Button) {
+    fn change_background(&mut self, window: WindowRef, button: Button) {
+        let position = self.padding_position();
         let Some(document) = &mut self.document else {
             return;
         };
@@ -640,10 +675,21 @@ impl State {
         };
         self.last_background = background;
         document.edit(|edits| edits.background = next);
+        if let (Button::Padding(i), Some(from)) = (button, position)
+            && current != next
+            && (from - i as f32).abs() > f32::EPSILON
+        {
+            self.padding_motion = Some((from, Instant::now()));
+            window.start_timer(ANIMATION_FRAME_MS);
+        } else if next.is_none() {
+            self.padding_motion = None;
+            window.stop_timer();
+        }
         self.place_image();
     }
 
     fn show(&mut self, document: Document) {
+        self.padding_motion = None;
         self.last_background = document.edits().background.unwrap_or_default();
         self.copied = Some(document.edits().clone());
         self.document = Some(document);
@@ -1031,33 +1077,41 @@ impl State {
         };
 
         let background = self.background();
+        let preview_inset = self.preview_inset();
         canvas.clip(layout.middle);
         let drawn = (|| {
             self.place(canvas);
             const FRAME_RADIUS: f32 = 12.0;
-            if let Some(background) = background {
-                let mut shadow = document.crop().expand(background.inset() + 3);
+            if background.is_some() {
+                let mut shadow = document.crop().expand(preview_inset + 3);
                 shadow.top += 5;
                 shadow.bottom += 5;
                 canvas.fill_rounded(shadow, FRAME_RADIUS + 3.0, Color::new(0x000000, 0.12))?;
             }
-            render::draw_background(canvas, document.crop(), background, FRAME_RADIUS, || {
-                if self.view.zoom < 1.0 {
-                    canvas.draw_scaled(picture, document.image.bounds());
-                } else {
-                    canvas.draw(picture, document.crop());
-                }
-                for a in annotations {
-                    render::draw(canvas, a)?;
-                }
-                if let Action::Crop { area, .. } = &self.action {
-                    dim_around(canvas, document.crop(), *area)?;
-                }
-                if background.is_some() {
-                    self.draw_typing(canvas)?;
-                }
-                Ok(())
-            })?;
+            render::draw_background(
+                canvas,
+                document.crop(),
+                background,
+                preview_inset,
+                FRAME_RADIUS,
+                || {
+                    if self.view.zoom < 1.0 {
+                        canvas.draw_scaled(picture, document.image.bounds());
+                    } else {
+                        canvas.draw(picture, document.crop());
+                    }
+                    for a in annotations {
+                        render::draw(canvas, a)?;
+                    }
+                    if let Action::Crop { area, .. } = &self.action {
+                        dim_around(canvas, document.crop(), *area)?;
+                    }
+                    if background.is_some() {
+                        self.draw_typing(canvas)?;
+                    }
+                    Ok(())
+                },
+            )?;
             if background.is_none() {
                 self.draw_typing(canvas)?;
             }
@@ -1091,6 +1145,7 @@ impl State {
             can_undo: document.can_undo(),
             can_redo: document.can_redo(),
             background,
+            padding_position: self.padding_position(),
             info: format!("{} × {}   {zoom}%", output.width(), output.height()),
             hovered: self.hovered,
         };

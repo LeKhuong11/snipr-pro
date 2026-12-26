@@ -52,7 +52,7 @@ pub fn flatten(graphics: &Graphics, document: &Document) -> Result<Image> {
     graphics.draw_on(&framed, |canvas| {
         let area = framed.bounds().expand(-inset);
         let picture = canvas.texture(&cropped)?;
-        draw_background(canvas, area, Some(background), 0.0, || {
+        draw_background(canvas, area, Some(background), inset, 0.0, || {
             canvas.draw_scaled(&picture, area);
             Ok(())
         })
@@ -63,12 +63,13 @@ pub fn draw_background(
     canvas: &Canvas,
     crop: Rect,
     background: Option<Background>,
+    inset: i32,
     frame_radius: f32,
     draw_content: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
     if let Some(background) = background {
         canvas.fill_gradient(
-            crop.expand(background.inset()),
+            crop.expand(inset),
             frame_radius,
             BACKGROUNDS[background.palette].1,
         )?;
