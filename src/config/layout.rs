@@ -75,9 +75,6 @@ pub mod overlay {
     pub const LABEL_RADIUS: f32 = 4.0;
     pub const OUTLINE_WIDTH: f32 = 2.0;
     pub const HINT_MARGIN: i32 = 60;
-    pub const LENS_RADIUS: i32 = 56;
-    pub const LENS_GAP: i32 = 20;
-    pub const LENS_ZOOM: i32 = 8;
 }
 
 pub mod pin {

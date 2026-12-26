@@ -443,7 +443,7 @@ impl Layout {
             Button::Pin => self.draw_text_button(canvas, theme, "Ghim", area, false, is_hovered),
             Button::Save => self.draw_text_button(canvas, theme, "Lưu", area, false, is_hovered),
             Button::Background => {
-                self.draw_text_button(canvas, theme, "Nền đẹp", area, is_on, is_hovered)
+                self.draw_text_button(canvas, theme, "Khung", area, is_on, is_hovered)
             }
             Button::Palette(i) => {
                 let swatch = centered(area, scaled(PALETTE_SIZE, self.scale));

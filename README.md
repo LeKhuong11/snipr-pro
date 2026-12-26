@@ -46,7 +46,7 @@ Sửa xong chỉ cần chuyển sang app khác và dán, ảnh đã được cop
 |---|---|
 | `Win+Shift+S` / `PrtScn` | Chụp |
 | `Enter` / `Esc` khi chọn vùng | Cả màn hình / hủy |
-| `C` khi chọn vùng | Copy mã màu |
+| `C` khi chọn vùng | Chuyển giữa Chụp và Lấy màu. Bấm vào điểm cần lấy để copy mã HEX |
 | `Ctrl+Z` / `Ctrl+Y` | Hoàn tác / làm lại |
 | `Ctrl+S` | Lưu PNG |
 | `Ctrl` + lăn chuột | Zoom, hoặc đổi độ mờ ảnh ghim |

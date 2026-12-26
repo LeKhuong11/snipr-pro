@@ -3,18 +3,34 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use super::icons::{self, Icon};
 use super::scaled;
 use crate::config::colors::{OVERLAY_ACCENT, OVERLAY_DIM, OVERLAY_LABEL, WHITE};
 use crate::config::layout::overlay::*;
 use crate::geometry::{Point, Rect};
 use crate::image::Image;
 use crate::platform::Result;
-use crate::platform::d2d::{Canvas, Frame, Graphics, Text, Texture};
+use crate::platform::d2d::{Canvas, Color, Frame, Graphics, Text, Texture};
 use crate::platform::desktop::Monitor;
-use crate::platform::window::{Event, Key, Kind, Window, WindowRef, pump_until};
+use crate::platform::window::{self, Cursor, Event, Key, Kind, Window, WindowRef, pump_until};
 use crate::selection::{Input, Outcome, Selection};
 
-const HINT: &str = "Kéo chọn vùng  ·  Bấm chọn cửa sổ  ·  Enter cả màn hình  ·  Space dời khung  ·  C lấy mã màu  ·  Esc hủy";
+const HINT: &str =
+    "Kéo chọn vùng  ·  Bấm chọn cửa sổ  ·  Enter cả màn hình  ·  Space dời khung  ·  Esc hủy";
+const PICK_HINT: &str = "Bấm để sao chép mã màu  ·  C về chế độ chụp  ·  Esc hủy";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tool {
+    Capture,
+    Color,
+    Close,
+}
+
+struct Toolbar {
+    area: Rect,
+    scale: f32,
+    buttons: [(Tool, Rect); 3],
+}
 
 /// Loads the graphics driver and fonts ahead of time, which otherwise makes the
 /// first capture several times slower than the rest.
@@ -43,6 +59,9 @@ struct State {
     /// In image coordinates, like everything drawn here.
     monitors: Vec<Monitor>,
     selection: Selection,
+    toolbar: Option<Toolbar>,
+    pressed_tool: Option<Tool>,
+    color_key_down: bool,
     view: Option<View>,
     result: Rc<Cell<Option<Result<Outcome>>>>,
     finished: Rc<Cell<bool>>,
@@ -76,6 +95,11 @@ impl Overlay {
             },
         );
         let area = snapshot.image.bounds().offset(x, y);
+        let toolbar = monitors
+            .iter()
+            .find(|monitor| monitor.area.contains(selection.cursor()))
+            .or(monitors.first())
+            .map(Toolbar::new);
         let result = Rc::new(Cell::new(None));
         let finished = Rc::new(Cell::new(false));
         let mut state = State {
@@ -83,6 +107,9 @@ impl Overlay {
             snapshot,
             monitors,
             selection,
+            toolbar,
+            pressed_tool: None,
+            color_key_down: false,
             view: None,
             result: result.clone(),
             finished: finished.clone(),
@@ -91,6 +118,7 @@ impl Overlay {
             state.on(window, event);
         })?;
         window.handle().show_and_focus();
+        window::set_cursor(Cursor::Cross);
         window.handle().paint_now();
         Ok(Self {
             _window: window,
@@ -102,6 +130,7 @@ impl Overlay {
     /// Waits for the user's choice.
     pub fn run(self) -> Result<Outcome> {
         pump_until(|| self.finished.get());
+        window::set_cursor(Cursor::Arrow);
         self.result.take().unwrap_or(Ok(Outcome::Cancelled))
     }
 }
@@ -122,19 +151,68 @@ impl State {
                 return;
             }
             Event::MouseMove(p) => Input::Move(p),
+            Event::LeftDown(p) if self.over_toolbar(p) => {
+                self.pressed_tool = self.tool_at(p);
+                Input::Move(p)
+            }
             Event::LeftDown(p) => Input::Press(p),
+            Event::LeftUp(p) if self.pressed_tool.is_some() => {
+                let pressed = self.pressed_tool.take();
+                self.selection.on(Input::Move(p));
+                match pressed.filter(|tool| Some(*tool) == self.tool_at(p)) {
+                    Some(Tool::Capture) => Input::ColorMode(false),
+                    Some(Tool::Color) => Input::ColorMode(true),
+                    Some(Tool::Close) => Input::Cancel,
+                    None => Input::Move(p),
+                }
+            }
+            Event::LeftUp(p) if self.selection.picking_color() && self.over_toolbar(p) => {
+                self.selection.on(Input::Move(p));
+                Input::ColorMode(true)
+            }
             Event::LeftUp(p) => Input::Release(p),
             Event::KeyDown(Key::Space) => Input::MoveFrame(true),
             Event::KeyUp(Key::Space) => Input::MoveFrame(false),
-            Event::KeyDown(Key::Enter) => Input::WholeMonitor,
-            Event::KeyDown(Key::Char('C')) => Input::PickColor,
-            Event::KeyDown(Key::Escape) | Event::RightUp => Input::Cancel,
+            Event::KeyDown(Key::Enter)
+                if !self.selection.picking_color()
+                    || !self.over_toolbar(self.selection.cursor()) =>
+            {
+                Input::WholeMonitor
+            }
+            Event::KeyDown(Key::Char('C')) if !self.color_key_down && !window::ctrl_is_down() => {
+                self.color_key_down = true;
+                Input::ColorMode(!self.selection.picking_color())
+            }
+            Event::KeyUp(Key::Char('C')) => {
+                self.color_key_down = false;
+                return;
+            }
+            Event::KeyDown(Key::Escape) | Event::RightUp | Event::Close => Input::Cancel,
             _ => return,
         };
         match self.selection.on(input) {
             Some(outcome) => self.finish(Ok(outcome)),
-            None => window.redraw(),
+            None => {
+                window::set_cursor(if self.over_toolbar(self.selection.cursor()) {
+                    Cursor::Arrow
+                } else if self.selection.picking_color() {
+                    Cursor::Hidden
+                } else {
+                    Cursor::Cross
+                });
+                window.redraw();
+            }
         }
+    }
+
+    fn tool_at(&self, p: Point) -> Option<Tool> {
+        self.toolbar.as_ref()?.hit(p)
+    }
+
+    fn over_toolbar(&self, p: Point) -> bool {
+        self.toolbar
+            .as_ref()
+            .is_some_and(|bar| bar.area.contains(p))
     }
 
     fn finish(&self, result: Result<Outcome>) {
@@ -161,9 +239,11 @@ impl State {
     fn draw(&self, canvas: &Canvas, screen: &Texture) -> Result<()> {
         let bounds = self.snapshot.image.bounds();
         canvas.draw(screen, bounds);
-        canvas.fill(bounds, OVERLAY_DIM)?;
-
         let cursor = self.selection.cursor();
+        let picking = self.selection.picking_color();
+        if !picking {
+            canvas.fill(bounds, OVERLAY_DIM)?;
+        }
         let monitor = self
             .monitors
             .iter()
@@ -182,62 +262,174 @@ impl State {
             canvas.outline(area, OUTLINE_WIDTH * scale, OVERLAY_ACCENT)?;
             draw_size(canvas, area, visible, scale)?;
         }
-        draw_hint(canvas, visible, scale)?;
-        self.draw_lens(canvas, screen, cursor, visible, scale)
+        draw_hint(
+            canvas,
+            visible,
+            scale,
+            if picking { PICK_HINT } else { HINT },
+        )?;
+        if picking && !self.over_toolbar(cursor) {
+            self.draw_color(canvas, cursor, visible, scale)?;
+        }
+        if let Some(toolbar) = &self.toolbar {
+            toolbar.draw(canvas, cursor, picking)?;
+        }
+        Ok(())
     }
 
-    fn draw_lens(
-        &self,
-        canvas: &Canvas,
-        screen: &Texture,
-        cursor: Point,
-        visible: Rect,
-        scale: f32,
-    ) -> Result<()> {
-        let radius = scaled(LENS_RADIUS, scale);
-        let reach = radius + scaled(LENS_GAP, scale);
-        let Point { x, y } = self.snapshot.origin;
-        let color = self.snapshot.image.hex_color(cursor).unwrap_or_default();
-        let info = format!("{}, {}  {color}", cursor.x + x, cursor.y + y);
-        let label = Label::new(canvas, &info, scale)?;
-
-        let center = lens_center(cursor, visible, reach, radius, label.height);
-        canvas.draw_magnified(screen, cursor, center, radius, scaled(LENS_ZOOM, scale))?;
-        let across = |dx: i32, dy: i32| {
-            Rect::new(
-                center.x - dx,
-                center.y - dy,
-                center.x + dx + 1,
-                center.y + dy + 1,
-            )
+    fn draw_color(&self, canvas: &Canvas, cursor: Point, visible: Rect, scale: f32) -> Result<()> {
+        if !visible.contains(cursor) {
+            return Ok(());
+        }
+        let Some([r, g, b]) = self.snapshot.image.rgb_at(cursor) else {
+            return Ok(());
         };
-        canvas.fill(across(radius, 0), OVERLAY_ACCENT)?;
-        canvas.fill(across(0, radius), OVERLAY_ACCENT)?;
-        canvas.outline_circle(center, radius, OUTLINE_WIDTH * scale, WHITE)?;
-        label.draw(
+        let px = |n| scaled(n, scale);
+        let icon = Rect::new(
+            cursor.x - px(3),
+            cursor.y - px(17),
+            cursor.x + px(17),
+            cursor.y + px(3),
+        );
+        icons::draw(
             canvas,
+            Icon::Eyedropper,
+            icon.offset(1, 1),
+            Color::new(0x000000, 1.0),
+        )?;
+        icons::draw(canvas, Icon::Eyedropper, icon, WHITE)?;
+        let hex = canvas.text(&format!("#{r:02X}{g:02X}{b:02X}"), 14.0 * scale)?;
+        let rgb = canvas.text(&format!("RGB {r}, {g}, {b}"), 11.0 * scale)?;
+        let pad = px(8);
+        let side = px(26);
+        let width = pad * 3 + side + hex.width.max(rgb.width);
+        let height = pad * 2 + side.max(hex.height + rgb.height);
+        let area = color_card(cursor, visible, width, height, px(16));
+        canvas.fill_rounded(area, 8.0 * scale, OVERLAY_LABEL)?;
+        let swatch = Rect::new(
+            area.left + pad,
+            area.top + pad,
+            area.left + pad + side,
+            area.top + pad + side,
+        );
+        canvas.fill_rounded(
+            swatch,
+            4.0 * scale,
+            Color::new(u32::from_be_bytes([0, r, g, b]), 1.0),
+        )?;
+        canvas.stroke_rounded(swatch, 4.0 * scale, 1.0, Color::new(0xFFFFFF, 0.35))?;
+        let x = swatch.right + pad;
+        canvas.draw_text(
+            &hex,
             Point {
-                x: center.x - label.width / 2,
-                y: center.y + radius + scaled(LABEL_PADDING, scale),
+                x,
+                y: area.top + pad,
             },
+            WHITE,
+        )?;
+        canvas.draw_text(
+            &rgb,
+            Point {
+                x,
+                y: area.top + pad + hex.height,
+            },
+            Color::new(0xC4D0E2, 1.0),
         )
     }
 }
 
-/// Below-right of the cursor, flipped to the other side near a monitor edge.
-fn lens_center(cursor: Point, visible: Rect, reach: i32, radius: i32, below: i32) -> Point {
-    let flip = |at: i32, room: i32, limit: i32| {
-        if at + reach + room > limit {
-            at - reach
-        } else {
-            at + reach
+impl Toolbar {
+    fn new(monitor: &Monitor) -> Self {
+        let scale = monitor.scale;
+        let px = |n| scaled(n, scale);
+        let widths = [px(86), px(104), px(32)];
+        let pad = px(5);
+        let width = widths.iter().sum::<i32>() + pad * 4;
+        let left = monitor.area.center().x - width / 2;
+        let top = monitor.work_area.top + px(12);
+        let height = px(34);
+        let area = Rect::new(left, top, left + width, top + height + pad * 2);
+        let mut x = left + pad;
+        let tools = [Tool::Capture, Tool::Color, Tool::Close];
+        let buttons = std::array::from_fn(|i| {
+            let width = widths[i];
+            let button = Rect::new(x, top + pad, x + width, top + pad + height);
+            x += width + pad;
+            (tools[i], button)
+        });
+        Self {
+            area,
+            scale,
+            buttons,
         }
-    };
-    // Leave room for the label, which is wider than the lens at most by half.
-    Point {
-        x: flip(cursor.x, radius * 3 / 2, visible.right),
-        y: flip(cursor.y, radius + below * 2, visible.bottom),
     }
+
+    fn hit(&self, p: Point) -> Option<Tool> {
+        self.buttons
+            .iter()
+            .find_map(|&(tool, area)| area.contains(p).then_some(tool))
+    }
+
+    fn draw(&self, canvas: &Canvas, cursor: Point, picking: bool) -> Result<()> {
+        let scale = self.scale;
+        let px = |n| scaled(n, scale);
+        canvas.fill_rounded(self.area, 11.0 * scale, OVERLAY_LABEL)?;
+        canvas.stroke_rounded(self.area, 11.0 * scale, 1.0, Color::new(0x94A8C5, 0.6))?;
+        for (tool, area) in self.buttons {
+            let active = tool == if picking { Tool::Color } else { Tool::Capture };
+            let hovered = area.contains(cursor);
+            let radius = 7.0 * scale;
+            if active || hovered {
+                let fill = if active {
+                    Color::new(0x254575, 1.0)
+                } else {
+                    Color::new(0x354153, 1.0)
+                };
+                canvas.fill_rounded(area, radius, fill)?;
+            }
+            if active {
+                canvas.stroke_rounded(area, radius, 1.5 * scale, OVERLAY_ACCENT)?;
+            }
+            let (icon, label) = match tool {
+                Tool::Capture => (Icon::Crop, "Chụp"),
+                Tool::Color => (Icon::Eyedropper, "Lấy màu"),
+                Tool::Close => (Icon::Close, ""),
+            };
+            let size = px(18);
+            let text = canvas.text(label, 13.0 * scale)?;
+            let gap = if label.is_empty() { 0 } else { px(6) };
+            let left = area.center().x - (size + gap + text.width) / 2;
+            let top = area.center().y - size / 2;
+            icons::draw(
+                canvas,
+                icon,
+                Rect::new(left, top, left + size, top + size),
+                WHITE,
+            )?;
+            if !label.is_empty() {
+                canvas.draw_text(
+                    &text,
+                    Point {
+                        x: left + size + gap,
+                        y: area.center().y - text.height / 2,
+                    },
+                    WHITE,
+                )?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn color_card(cursor: Point, visible: Rect, width: i32, height: i32, gap: i32) -> Rect {
+    let left = (cursor.x + gap).clamp(visible.left, (visible.right - width).max(visible.left));
+    let below = cursor.y + gap;
+    let top = if below + height <= visible.bottom {
+        below
+    } else {
+        (cursor.y - gap - height).max(visible.top)
+    };
+    Rect::new(left, top, left + width, top + height)
 }
 
 /// Text on a dark rounded box.
@@ -287,8 +479,8 @@ fn draw_size(canvas: &Canvas, area: Rect, visible: Rect, scale: f32) -> Result<(
     label.draw(canvas, Point { x: area.left, y })
 }
 
-fn draw_hint(canvas: &Canvas, visible: Rect, scale: f32) -> Result<()> {
-    let label = Label::new(canvas, HINT, scale)?;
+fn draw_hint(canvas: &Canvas, visible: Rect, scale: f32, hint: &str) -> Result<()> {
+    let label = Label::new(canvas, hint, scale)?;
     let at = Point {
         x: (visible.left + visible.right - label.width) / 2,
         y: visible.bottom - scaled(HINT_MARGIN, scale) - label.height,
@@ -301,12 +493,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn lens_flips_at_the_right_and_bottom_edges() {
+    fn color_preview_stays_inside_the_monitor() {
         let visible = Rect::new(0, 0, 1000, 800);
-        let center = |x, y| lens_center(Point { x, y }, visible, 80, 60, 20);
-        assert_eq!(center(100, 100), Point { x: 180, y: 180 });
-        assert_eq!(center(950, 100), Point { x: 870, y: 180 });
-        assert_eq!(center(950, 780), Point { x: 870, y: 700 });
+        let card = |x, y| color_card(Point { x, y }, visible, 120, 40, 16);
+        assert_eq!(card(100, 100), Rect::new(116, 116, 236, 156));
+        assert_eq!(card(990, 790), Rect::new(880, 734, 1000, 774));
+    }
+
+    #[test]
+    fn toolbar_buttons_fit_the_opening_monitor() {
+        let monitor = Monitor {
+            area: Rect::new(1920, 0, 3840, 1080),
+            work_area: Rect::new(1920, 32, 3840, 1080),
+            scale: 1.5,
+        };
+        let toolbar = Toolbar::new(&monitor);
+        assert_eq!(toolbar.area.center().x, monitor.area.center().x);
+        assert!(toolbar.area.top >= monitor.work_area.top);
+        for (tool, button) in toolbar.buttons {
+            assert_eq!(toolbar.area.intersect(&button), Some(button));
+            assert!(toolbar.hit(button.center()) == Some(tool));
+        }
     }
 
     /// Flashes the overlay on the real screen, so it only runs on request:

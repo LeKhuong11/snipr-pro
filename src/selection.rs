@@ -12,7 +12,7 @@ pub enum Input {
     /// Space held (`true`) or released.
     MoveFrame(bool),
     WholeMonitor,
-    PickColor,
+    ColorMode(bool),
     Cancel,
 }
 
@@ -32,6 +32,7 @@ pub struct Selection {
     anchor: Option<Point>,
     dragging: bool,
     moving_frame: bool,
+    picking_color: bool,
 }
 
 impl Selection {
@@ -43,11 +44,16 @@ impl Selection {
             anchor: None,
             dragging: false,
             moving_frame: false,
+            picking_color: false,
         }
     }
 
     pub fn cursor(&self) -> Point {
         self.cursor
+    }
+
+    pub fn picking_color(&self) -> bool {
+        self.picking_color
     }
 
     pub fn monitor_under_cursor(&self) -> Option<Rect> {
@@ -59,6 +65,9 @@ impl Selection {
 
     /// The area that would be captured right now.
     pub fn area(&self) -> Option<Rect> {
+        if self.picking_color {
+            return None;
+        }
         if let (true, Some(anchor)) = (self.dragging, self.anchor) {
             return Some(Rect::spanning(anchor, self.cursor));
         }
@@ -80,11 +89,30 @@ impl Selection {
                 self.move_to(p);
                 // Ignore a release whose press happened before the overlay opened.
                 self.anchor?;
-                return self.area().map(Outcome::Area);
+                if self.picking_color {
+                    self.anchor = None;
+                    return self
+                        .monitor_under_cursor()
+                        .map(|_| Outcome::Color(self.cursor));
+                }
+                let area = self.area();
+                self.anchor = None;
+                self.dragging = false;
+                return area.map(Outcome::Area);
             }
             Input::MoveFrame(held) => self.moving_frame = held,
+            Input::WholeMonitor if self.picking_color => {
+                return self
+                    .monitor_under_cursor()
+                    .map(|_| Outcome::Color(self.cursor));
+            }
             Input::WholeMonitor => return self.monitor_under_cursor().map(Outcome::Area),
-            Input::PickColor => return Some(Outcome::Color(self.cursor)),
+            Input::ColorMode(picking) => {
+                self.anchor = None;
+                self.dragging = false;
+                self.moving_frame = false;
+                self.picking_color = picking;
+            }
             Input::Cancel => return Some(Outcome::Cancelled),
         }
         None
@@ -192,7 +220,13 @@ mod tests {
     fn color_and_cancel() {
         let mut s = selection();
         s.on(Input::Move(at(7, 30)));
-        assert_eq!(s.on(Input::PickColor), Some(Outcome::Color(at(7, 30))));
+        s.on(Input::Press(at(7, 30)));
+        s.on(Input::ColorMode(true));
+        assert_eq!(s.area(), None);
+        assert_eq!(s.on(Input::Release(at(9, 30))), None);
+        assert_eq!(click(&mut s, at(10, 30)), Some(Outcome::Color(at(10, 30))));
+        s.on(Input::ColorMode(false));
+        assert_eq!(click(&mut s, at(200, 200)), Some(Outcome::Area(FRONT)));
         assert_eq!(s.on(Input::Cancel), Some(Outcome::Cancelled));
     }
 

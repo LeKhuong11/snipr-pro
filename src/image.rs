@@ -42,12 +42,17 @@ impl Image {
 
     /// Pixel color as `#RRGGBB`.
     pub fn hex_color(&self, p: Point) -> Option<String> {
+        let [r, g, b] = self.rgb_at(p)?;
+        Some(format!("#{r:02X}{g:02X}{b:02X}"))
+    }
+
+    pub fn rgb_at(&self, p: Point) -> Option<[u8; 3]> {
         if !self.bounds().contains(p) {
             return None;
         }
         let i = self.offset_of(p);
         let (b, g, r) = (self.pixels[i], self.pixels[i + 1], self.pixels[i + 2]);
-        Some(format!("#{r:02X}{g:02X}{b:02X}"))
+        Some([r, g, b])
     }
 }
 

@@ -114,6 +114,7 @@ pub enum Cursor {
     Arrow,
     Cross,
     Text,
+    Hidden,
 }
 
 struct Shared {
@@ -326,7 +327,11 @@ impl Window {
                     },
                     lpfnWndProc: Some(window_proc),
                     hInstance: instance,
-                    hCursor: LoadCursorW(None, cursor)?,
+                    hCursor: if kind == Kind::Overlay {
+                        HCURSOR::default()
+                    } else {
+                        LoadCursorW(None, cursor)?
+                    },
                     lpszClassName: class,
                     ..Default::default()
                 });
@@ -465,12 +470,13 @@ pub fn cursor_position() -> Result<Point> {
 
 pub fn set_cursor(cursor: Cursor) {
     let name = match cursor {
-        Cursor::Arrow => IDC_ARROW,
-        Cursor::Cross => IDC_CROSS,
-        Cursor::Text => IDC_IBEAM,
+        Cursor::Arrow => Some(IDC_ARROW),
+        Cursor::Cross => Some(IDC_CROSS),
+        Cursor::Text => Some(IDC_IBEAM),
+        Cursor::Hidden => None,
     };
     // SAFETY: system cursors are shared and never freed.
-    unsafe { SetCursor(LoadCursorW(None, name).ok()) };
+    unsafe { SetCursor(name.and_then(|name| LoadCursorW(None, name).ok())) };
 }
 
 fn is_down(key: VIRTUAL_KEY) -> bool {

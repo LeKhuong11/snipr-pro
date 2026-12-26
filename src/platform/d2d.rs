@@ -470,43 +470,6 @@ impl Canvas {
         }
     }
 
-    /// Fills a circle with the texture magnified `zoom` times, so that the pixel
-    /// `focus` sits in the middle.
-    pub fn draw_magnified(
-        &self,
-        texture: &Texture,
-        focus: Point,
-        center: Point,
-        radius: i32,
-        zoom: i32,
-    ) -> Result<()> {
-        let zoom = zoom as f32;
-        let shift = |center: i32, focus: i32| center as f32 - (focus as f32 + 0.5) * zoom;
-        // SAFETY: see the note on this impl.
-        unsafe {
-            let brush = self.target.CreateBitmapBrush(
-                &texture.0,
-                Some(&D2D1_BITMAP_BRUSH_PROPERTIES {
-                    interpolationMode: D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
-                    ..Default::default()
-                }),
-                Some(&D2D1_BRUSH_PROPERTIES {
-                    opacity: 1.0,
-                    transform: Matrix3x2 {
-                        m11: zoom,
-                        m12: 0.0,
-                        m21: 0.0,
-                        m22: zoom,
-                        m31: shift(center.x, focus.x),
-                        m32: shift(center.y, focus.y),
-                    },
-                }),
-            )?;
-            self.target.FillEllipse(&circle(center, radius), &brush);
-        }
-        Ok(())
-    }
-
     pub fn fill(&self, area: Rect, color: Color) -> Result<()> {
         // SAFETY: see the note on this impl.
         unsafe {
@@ -711,21 +674,6 @@ impl Canvas {
         }
     }
 
-    pub fn outline_circle(
-        &self,
-        center: Point,
-        radius: i32,
-        width: f32,
-        color: Color,
-    ) -> Result<()> {
-        // SAFETY: see the note on this impl.
-        unsafe {
-            self.target
-                .DrawEllipse(&circle(center, radius), &self.brush(color)?, width, None)
-        };
-        Ok(())
-    }
-
     pub fn draw_text(&self, text: &Text, at: Point, color: Color) -> Result<()> {
         // SAFETY: see the note on this impl.
         unsafe {
@@ -756,13 +704,5 @@ fn ellipse_in(area: Rect) -> D2D1_ELLIPSE {
         },
         radiusX: radius_x,
         radiusY: radius_y,
-    }
-}
-
-fn circle(center: Point, radius: i32) -> D2D1_ELLIPSE {
-    D2D1_ELLIPSE {
-        point: vector(center),
-        radiusX: radius as f32,
-        radiusY: radius as f32,
     }
 }

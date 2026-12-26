@@ -164,7 +164,7 @@ App chụp màn hình cho Windows, viết bằng Rust, siêu nhẹ, đẹp, mở
 ## 7. Phạm vi
 
 - **Hỗ trợ:** Windows 10 và 11. Giả định bạn dùng trước, chia sẻ sau nếu cần. Chưa có bộ cài.
-- **Không làm [Bạn]:** chụp lại vùng vừa rồi, quay video, chụp cuộn trang, nền đẹp, spotlight, hẹn giờ, lịch sử lưu trên ổ đĩa.
+- **Không làm [Bạn]:** chụp lại vùng vừa rồi, quay video, chụp cuộn trang, Khung, spotlight, hẹn giờ, lịch sử lưu trên ổ đĩa.
 - **Chưa làm [Bạn]:** copy chữ trong ảnh (OCR). Trên máy hiện tại, bộ nhận dạng có sẵn của Windows chỉ đọc được tiếng Anh. Sau này thêm được dưới dạng một nút trong cửa sổ sửa.
 - **Không làm [Đề xuất]:** upload cloud, ghép nhiều ảnh thành một.
 
