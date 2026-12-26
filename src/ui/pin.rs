@@ -15,7 +15,9 @@ use crate::image::Image;
 use crate::platform::Result;
 use crate::platform::d2d::{Canvas, Frame, Graphics, Texture};
 use crate::platform::desktop::{self, Monitor};
-use crate::platform::window::{self, Event, Key, Kind, Window, WindowRef};
+use crate::platform::window::{self, Cursor, Event, Key, Kind, Window, WindowRef};
+
+const CORNER_REACH: i32 = 12;
 
 pub struct Pin {
     _window: Window,
@@ -82,8 +84,12 @@ fn first_area(image: Rect, center: Point, monitor: Option<&Monitor>) -> Rect {
 }
 
 fn zoomed(zoom: f32, notches: f32, image: Rect) -> f32 {
+    clamp_zoom(zoom * PIN_ZOOM_STEP.powf(notches), image)
+}
+
+fn clamp_zoom(zoom: f32, image: Rect) -> f32 {
     let smallest = (PIN_MIN_SIDE as f32 / image.width().max(image.height()) as f32).min(1.0);
-    (zoom * PIN_ZOOM_STEP.powf(notches)).clamp(smallest, PIN_MAX_ZOOM)
+    zoom.clamp(smallest, PIN_MAX_ZOOM)
 }
 
 /// `area` at a new zoom, so that the image point below `mouse` stays below it.
@@ -102,6 +108,68 @@ fn faded(opacity: f32, notches: f32) -> f32 {
     (opacity + notches * PIN_OPACITY_STEP).clamp(PIN_MIN_OPACITY, 1.0)
 }
 
+#[derive(Clone, Copy)]
+struct Corner {
+    left: bool,
+    top: bool,
+}
+
+impl Corner {
+    fn hit(area: Rect, p: Point, scale: f32) -> Option<Self> {
+        if !area.contains(p) {
+            return None;
+        }
+        let reach = scaled(CORNER_REACH, scale);
+        let (left, top) = (p.x < area.center().x, p.y < area.center().y);
+        let x = if left {
+            p.x - area.left
+        } else {
+            area.right - p.x - 1
+        };
+        let y = if top {
+            p.y - area.top
+        } else {
+            area.bottom - p.y - 1
+        };
+        (x < reach && y < reach).then_some(Self { left, top })
+    }
+
+    fn cursor(self) -> Cursor {
+        if self.left == self.top {
+            Cursor::ResizeNwSe
+        } else {
+            Cursor::ResizeNeSw
+        }
+    }
+
+    fn opposite(self, area: Rect) -> Point {
+        Point {
+            x: if self.left { area.right } else { area.left },
+            y: if self.top { area.bottom } else { area.top },
+        }
+    }
+
+    fn resize(self, area: Rect, image: Rect, zoom: f32, delta: Point) -> (Rect, f32) {
+        let width = image.width() as f32;
+        let height = image.height() as f32;
+        let dx = if self.left { -delta.x } else { delta.x } as f32;
+        let dy = if self.top { -delta.y } else { delta.y } as f32;
+        // Project the drag onto the diagonal so either mouse axis can resize.
+        let zoom = clamp_zoom(
+            zoom + (dx * width + dy * height) / (width * width + height * height),
+            image,
+        );
+        (resized(area, image, zoom, self.opposite(area)), zoom)
+    }
+}
+
+struct Drag {
+    start: Point,
+    area: Rect,
+    corner: Option<Corner>,
+    zoom: f32,
+}
+
 struct State {
     graphics: Rc<Graphics>,
     shared: Rc<Shared>,
@@ -110,8 +178,7 @@ struct State {
     view: Option<(Canvas, Texture)>,
     zoom: f32,
     opacity: f32,
-    /// Where the mouse and the window were when a drag started.
-    dragged: Option<(Point, Rect)>,
+    dragged: Option<Drag>,
     mouse_inside: bool,
 }
 
@@ -123,33 +190,66 @@ impl State {
                 Ok(Frame::DeviceLost) => self.view = None,
                 Err(_) => self.close(window),
             },
-            Event::MouseMove(_) => {
+            Event::MouseMove(p) => {
                 if !self.mouse_inside {
                     self.mouse_inside = true;
                     window.watch_mouse_leave();
                 }
-                if let Some((from, area)) = self.dragged
+                if let Some(drag) = &self.dragged
                     && let Ok(to) = window::cursor_position()
                 {
-                    window.set_area(area.offset(to.x - from.x, to.y - from.y));
+                    let delta = Point {
+                        x: to.x - drag.start.x,
+                        y: to.y - drag.start.y,
+                    };
+                    let area = if let Some(corner) = drag.corner {
+                        let (area, zoom) =
+                            corner.resize(drag.area, self.image.bounds(), drag.zoom, delta);
+                        self.zoom = zoom;
+                        area
+                    } else {
+                        drag.area.offset(delta.x, delta.y)
+                    };
+                    if area != window.area() {
+                        window.set_area(area);
+                        if drag.corner.is_some() {
+                            window.redraw();
+                        }
+                    }
                     return;
                 }
+                self.show_cursor(window, p);
             }
             Event::MouseLeave => self.mouse_inside = false,
             Event::LeftDown(p) if close_button(window).contains(p) => self.close(window),
-            Event::LeftDown(_) => {
+            Event::DoubleClick(p)
+                if self.corner(window, p).is_none() || close_button(window).contains(p) =>
+            {
+                self.close(window)
+            }
+            Event::LeftDown(p) | Event::DoubleClick(p) => {
                 // Without focus, Esc would go to another window.
                 window.focus();
-                let mouse = window::cursor_position().ok();
-                self.dragged = mouse.map(|mouse| (mouse, window.area()));
+                self.show_cursor(window, p);
+                let area = window.area();
+                self.dragged = window::cursor_position().ok().map(|start| Drag {
+                    start,
+                    area,
+                    corner: self.corner(window, p),
+                    zoom: self.zoom,
+                });
             }
-            Event::LeftUp(_) => self.dragged = None,
-            Event::DoubleClick(_) | Event::KeyDown(Key::Escape) => self.close(window),
+            Event::LeftUp(p) => {
+                self.dragged = None;
+                self.show_cursor(window, p);
+            }
+            Event::Deactivated => self.dragged = None,
+            Event::KeyDown(Key::Escape) => self.close(window),
             Event::Wheel { dy, .. } if window::ctrl_is_down() => {
                 self.opacity = faded(self.opacity, dy);
                 window.set_opacity(self.opacity);
             }
-            Event::Wheel { at, dy, .. } => {
+            Event::Wheel { at, dy, .. } if self.dragged.is_none() => {
                 let (area, image) = (window.area(), self.image.bounds());
                 self.zoom = zoomed(self.zoom, dy, image);
                 let mouse = Point {
@@ -161,6 +261,20 @@ impl State {
             _ => return,
         }
         window.redraw();
+    }
+
+    fn corner(&self, window: WindowRef, p: Point) -> Option<Corner> {
+        let (width, height) = window.inner_size();
+        Corner::hit(Rect::new(0, 0, width, height), p, window.scale())
+    }
+
+    fn show_cursor(&self, window: WindowRef, p: Point) {
+        let cursor = if close_button(window).contains(p) {
+            Cursor::Arrow
+        } else {
+            self.corner(window, p).map_or(Cursor::Move, Corner::cursor)
+        };
+        window::set_cursor(cursor);
     }
 
     fn close(&mut self, window: WindowRef) {
@@ -265,5 +379,31 @@ mod tests {
             resized(area, IMAGE, 2.0, origin),
             Rect::new(100, 100, 900, 500)
         );
+    }
+
+    #[test]
+    fn dragging_each_corner_holds_the_opposite_corner() {
+        let area = Rect::new(100, 100, 500, 300);
+        for left in [false, true] {
+            for top in [false, true] {
+                let corner = Corner { left, top };
+                let delta = Point {
+                    x: if left { -200 } else { 200 },
+                    y: if top { -100 } else { 100 },
+                };
+                let (next, zoom) = corner.resize(area, IMAGE, 1.0, delta);
+                assert_eq!((next.width(), next.height(), zoom), (600, 300, 1.5));
+                assert_eq!(corner.opposite(next), corner.opposite(area));
+            }
+        }
+    }
+
+    #[test]
+    fn only_corner_hit_zones_start_resizing() {
+        let hit = |x, y| Corner::hit(IMAGE, Point { x, y }, 1.0);
+        assert!(hit(0, 0).is_some_and(|corner| corner.left && corner.top));
+        assert!(hit(399, 199).is_some_and(|corner| !corner.left && !corner.top));
+        assert!(hit(200, 0).is_none());
+        assert!(hit(0, 100).is_none());
     }
 }

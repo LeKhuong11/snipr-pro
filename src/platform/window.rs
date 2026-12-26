@@ -115,6 +115,9 @@ pub enum Cursor {
     Cross,
     Text,
     Hidden,
+    Move,
+    ResizeNwSe,
+    ResizeNeSw,
 }
 
 struct Shared {
@@ -327,7 +330,7 @@ impl Window {
                     },
                     lpfnWndProc: Some(window_proc),
                     hInstance: instance,
-                    hCursor: if kind == Kind::Overlay {
+                    hCursor: if matches!(kind, Kind::Overlay | Kind::Pin) {
                         HCURSOR::default()
                     } else {
                         LoadCursorW(None, cursor)?
@@ -474,6 +477,9 @@ pub fn set_cursor(cursor: Cursor) {
         Cursor::Cross => Some(IDC_CROSS),
         Cursor::Text => Some(IDC_IBEAM),
         Cursor::Hidden => None,
+        Cursor::Move => Some(IDC_SIZEALL),
+        Cursor::ResizeNwSe => Some(IDC_SIZENWSE),
+        Cursor::ResizeNeSw => Some(IDC_SIZENESW),
     };
     // SAFETY: system cursors are shared and never freed.
     unsafe { SetCursor(name.and_then(|name| LoadCursorW(None, name).ok())) };
