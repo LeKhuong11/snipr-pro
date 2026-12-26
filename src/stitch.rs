@@ -1,5 +1,6 @@
 //! Joins successive views of a vertically scrolled region.
 
+use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hasher};
 
 use crate::geometry::Rect;
@@ -8,6 +9,8 @@ use crate::image::{BYTES_PER_PIXEL, Image};
 const MAX_HEIGHT: i32 = 8192;
 const MAX_BYTES: usize = 96 * 1024 * 1024;
 const MIN_MATCH: usize = 12;
+const MAX_ANCHOR_REPEATS: usize = 4;
+const MAX_CANDIDATES: usize = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Added {
@@ -45,19 +48,11 @@ impl Stitch {
         if rows.len() != previous.len() || frame.width != self.image.width {
             return Added::Gap;
         }
-        let movement = match movement(previous, &rows, |a, b| (a.full == b.full).then_some(a.full))
-        {
-            Movement::Gap => {
-                match movement(previous, &rows, |a, b| (a.body == b.body).then_some(a.body)) {
-                    Movement::Gap => match movement(previous, &rows, matching_bands) {
-                        Movement::Still if !stationary_has_detail(previous, &rows) => Movement::Gap,
-                        known => known,
-                    },
-                    known => known,
-                }
-            }
-            known => known,
-        };
+        let movement = [RowMatch::Full, RowMatch::Body, RowMatch::Bands]
+            .into_iter()
+            .map(|kind| movement(previous, &rows, kind))
+            .find(|movement| !matches!(movement, Movement::Gap))
+            .unwrap_or(Movement::Gap);
         let (offset, matched) = match movement {
             Movement::Forward(offset, overlap) => (offset, overlap),
             Movement::Still | Movement::Backward => return Added::Unchanged,
@@ -148,23 +143,29 @@ fn matching_bands(a: &RowKey, b: &RowKey) -> Option<u64> {
     (matches >= BANDS - 1).then_some(detail)
 }
 
-fn stationary_has_detail(previous: &[RowKey], next: &[RowKey]) -> bool {
-    let mut details = [None; 3];
-    for detail in previous
-        .iter()
-        .zip(next)
-        .filter_map(|(a, b)| matching_bands(a, b))
-    {
-        if !details.contains(&Some(detail))
-            && let Some(slot) = details.iter_mut().find(|slot| slot.is_none())
-        {
-            *slot = Some(detail);
-            if details[2].is_some() {
-                return true;
-            }
+#[derive(Clone, Copy)]
+enum RowMatch {
+    Full,
+    Body,
+    Bands,
+}
+
+impl RowMatch {
+    fn keys(self, row: &RowKey) -> &[u64] {
+        match self {
+            Self::Full => std::slice::from_ref(&row.full),
+            Self::Body => std::slice::from_ref(&row.body),
+            Self::Bands => &row.bands,
         }
     }
-    false
+
+    fn matching(self, a: &RowKey, b: &RowKey) -> Option<u64> {
+        match self {
+            Self::Full => (a.full == b.full).then_some(a.full),
+            Self::Body => (a.body == b.body).then_some(a.body),
+            Self::Bands => matching_bands(a, b),
+        }
+    }
 }
 
 enum Movement {
@@ -174,31 +175,48 @@ enum Movement {
     Gap,
 }
 
-fn movement(
-    previous: &[RowKey],
-    next: &[RowKey],
-    matches: impl Fn(&RowKey, &RowKey) -> Option<u64> + Copy,
-) -> Movement {
-    let still = previous
-        .iter()
-        .zip(next)
-        .filter(|(a, b)| matches(a, b).is_some())
-        .count();
-    if still == previous.len() {
+fn movement(previous: &[RowKey], next: &[RowKey], kind: RowMatch) -> Movement {
+    let still = overlap(previous, next, kind);
+    let approximate = matches!(kind, RowMatch::Bands);
+    if !approximate && still.hits == previous.len() {
         return Movement::Still;
     }
-    let forward = best_overlap(previous, next, matches).filter(|(_, overlap)| overlap.hits > still);
-    let reverse = best_overlap(next, previous, matches).filter(|(_, overlap)| overlap.hits > still);
-    match (forward, reverse) {
-        (Some((offset, overlap)), Some((_, back))) if overlap.score() > back.score() => {
-            Movement::Forward(offset, overlap)
+    let min_hits = (previous.len() / 5).max(MIN_MATCH);
+    let mut best = None::<(isize, Overlap)>;
+    let mut ambiguous = false;
+    for offset in candidates(previous, next, kind, min_hits) {
+        let matched = if offset > 0 {
+            overlap(&previous[offset as usize..], next, kind)
+        } else {
+            overlap(previous, &next[offset.unsigned_abs()..], kind)
+        };
+        if matched.hits < min_hits
+            || matched.run < MIN_MATCH
+            || matched.details < 3
+            || matched.score() <= still.score()
+        {
+            continue;
         }
-        (Some((_, overlap)), Some((_, back))) if overlap.score() < back.score() => {
-            Movement::Backward
+        match best
+            .as_ref()
+            .map(|(_, best)| matched.score().cmp(&best.score()))
+        {
+            None | Some(std::cmp::Ordering::Greater) => {
+                best = Some((offset, matched));
+                ambiguous = false;
+            }
+            Some(std::cmp::Ordering::Equal) => ambiguous = true,
+            _ => {}
         }
-        (Some((offset, overlap)), None) => Movement::Forward(offset, overlap),
-        (None, Some(_)) => Movement::Backward,
-        _ if still >= previous.len() * 3 / 4 => Movement::Still,
+    }
+    match best {
+        Some((offset, matched)) if !ambiguous && offset > 0 => {
+            Movement::Forward(offset as usize, matched)
+        }
+        Some(_) if !ambiguous => Movement::Backward,
+        None if approximate && still.hits >= previous.len() * 3 / 4 && still.details >= 3 => {
+            Movement::Still
+        }
         _ => Movement::Gap,
     }
 }
@@ -208,60 +226,80 @@ struct Overlap {
     hits: usize,
     run: usize,
     end: usize,
+    details: usize,
 }
 
 impl Overlap {
-    fn score(&self) -> (usize, usize) {
-        (self.hits, self.run)
+    fn score(&self) -> (usize, usize, usize) {
+        // Long flat stretches must not outweigh matching content.
+        (self.details, self.hits, self.run)
     }
 }
 
-fn best_overlap(
-    previous: &[RowKey],
-    next: &[RowKey],
-    matches: impl Fn(&RowKey, &RowKey) -> Option<u64>,
-) -> Option<(usize, Overlap)> {
-    let min_hits = (previous.len() / 5).max(MIN_MATCH);
-    let mut best: Option<(usize, Overlap)> = None;
-    let mut ambiguous = false;
-    for offset in 1..=previous.len().saturating_sub(min_hits) {
-        let mut overlap = Overlap::default();
-        let mut run = 0;
-        let mut details = 0;
-        let mut last_match = None;
-        for (index, (a, b)) in previous[offset..].iter().zip(next).enumerate() {
-            if let Some(detail) = matches(a, b) {
-                if last_match != Some(detail) {
-                    details += 1;
-                    last_match = Some(detail);
-                }
-                overlap.hits += 1;
-                run += 1;
-                if run > overlap.run {
-                    overlap.run = run;
-                    overlap.end = index + 1;
-                }
-            } else {
-                run = 0;
+fn overlap(previous: &[RowKey], next: &[RowKey], kind: RowMatch) -> Overlap {
+    let mut overlap = Overlap::default();
+    let mut run = 0;
+    let mut last_match = None;
+    for (index, (a, b)) in previous.iter().zip(next).enumerate() {
+        if let Some(detail) = kind.matching(a, b) {
+            if last_match != Some(detail) {
+                overlap.details += 1;
+                last_match = Some(detail);
             }
-        }
-        // Flat rows alone cannot identify how far the page moved.
-        if overlap.hits < min_hits || overlap.run < MIN_MATCH || details < 3 {
-            continue;
-        }
-        match best
-            .as_ref()
-            .map(|(_, best)| overlap.score().cmp(&best.score()))
-        {
-            None | Some(std::cmp::Ordering::Greater) => {
-                best = Some((offset, overlap));
-                ambiguous = false;
+            overlap.hits += 1;
+            run += 1;
+            if run > overlap.run {
+                overlap.run = run;
+                overlap.end = index + 1;
             }
-            Some(std::cmp::Ordering::Equal) => ambiguous = true,
-            _ => {}
+        } else {
+            run = 0;
         }
     }
-    best.filter(|_| !ambiguous)
+    overlap
+}
+
+fn candidates(previous: &[RowKey], next: &[RowKey], kind: RowMatch, min_hits: usize) -> Vec<isize> {
+    let reach = previous.len().saturating_sub(min_hits);
+    let mut votes = vec![0usize; reach * 2 + 1];
+    let mut index = HashMap::<u64, ([usize; MAX_ANCHOR_REPEATS], usize)>::new();
+    // Frequent keys are mainly background or repeated decoration. Ignore them as anchors.
+    for band in 0..kind.keys(&previous[0]).len() {
+        index.clear();
+        for (at, row) in previous.iter().enumerate() {
+            let (positions, count) = index.entry(kind.keys(row)[band]).or_default();
+            if *count < positions.len() {
+                positions[*count] = at;
+            }
+            *count += 1;
+        }
+        for (at, row) in next.iter().enumerate() {
+            if let Some((positions, count)) = index.get(&kind.keys(row)[band])
+                && *count <= positions.len()
+            {
+                for &before in &positions[..*count] {
+                    let offset = before as isize - at as isize;
+                    if offset != 0 && offset.unsigned_abs() <= reach {
+                        votes[(offset + reach as isize) as usize] += 1;
+                    }
+                }
+            }
+        }
+    }
+    let mut ranked: Vec<_> = votes
+        .into_iter()
+        .enumerate()
+        .filter(|&(_, count)| count >= 2)
+        .collect();
+    ranked.sort_unstable_by_key(|&(_, count)| std::cmp::Reverse(count));
+    if let Some(&(_, cutoff)) = ranked.get(MAX_CANDIDATES) {
+        // Do not pick an arbitrary shift from an unresolved tie at the cutoff.
+        ranked.retain(|&(_, count)| count > cutoff);
+    }
+    ranked
+        .into_iter()
+        .map(|(at, _)| at as isize - reach as isize)
+        .collect()
 }
 
 #[cfg(test)]
@@ -359,5 +397,28 @@ mod tests {
         assert_eq!(stitch.add(&viewport(14)), Added::Extended);
         assert_eq!(stitch.add(&viewport(28)), Added::Extended);
         assert_eq!(stitch.finish().height, 92);
+    }
+
+    #[test]
+    fn sparse_content_is_not_confused_with_a_stationary_frame() {
+        let frame = |top| Image {
+            width: 32,
+            height: 1080,
+            pixels: (top..top + 1080)
+                .flat_map(|y| {
+                    let value = if (540..552).contains(&y) {
+                        (y - 540) as u8
+                    } else {
+                        255
+                    };
+                    [value, value, value, 255].repeat(32)
+                })
+                .collect(),
+        };
+        let mut stitch = Stitch::new(frame(0));
+        assert_eq!(stitch.add(&frame(120)), Added::Extended);
+        assert_eq!(stitch.height(), 1200);
+        assert_eq!(stitch.add(&frame(800)), Added::Gap);
+        assert_eq!(stitch.height(), 1200);
     }
 }

@@ -33,10 +33,19 @@ pub fn run(
     monitors: &[Monitor],
     monitor: &Monitor,
 ) -> Completion {
-    let guide = show_guide(graphics.clone(), region, monitor.scale)?;
-    let placement = Placement::choose(region, monitors, monitor);
     let result = Rc::new(Cell::new(None));
     let done = Rc::new(Cell::new(false));
+    let guide = show_guide(
+        graphics.clone(),
+        region,
+        monitor.scale,
+        result.clone(),
+        done.clone(),
+    )?;
+    if done.get() {
+        return result.take().unwrap_or(Ok(None));
+    }
+    let placement = Placement::choose(region, monitors, monitor);
     let mut state = State {
         graphics,
         region,
@@ -63,29 +72,43 @@ pub fn run(
     result.take().unwrap_or(Ok(None))
 }
 
-fn show_guide(graphics: Rc<Graphics>, region: Rect, scale: f32) -> Result<Window> {
+fn show_guide(
+    graphics: Rc<Graphics>,
+    region: Rect,
+    scale: f32,
+    result: Rc<Cell<Option<Completion>>>,
+    done: Rc<Cell<bool>>,
+) -> Result<Window> {
     let desktop = desktop::virtual_screen();
     let bounds = Rect::new(0, 0, desktop.width(), desktop.height());
     let hole = region.offset(-desktop.left, -desktop.top);
     let mut canvas = None;
     let guide = Window::new(Kind::ScrollGuide, desktop, move |window, event| {
-        if event != Event::Paint {
+        if event != Event::Paint || done.get() {
             return;
         }
-        if canvas.is_none() {
-            canvas = graphics
-                .canvas(window, bounds.width(), bounds.height())
-                .ok();
-        }
-        if let Some(target) = &canvas {
+        let painted = (|| {
+            let target = match &canvas {
+                Some(target) => target,
+                None => canvas.insert(graphics.canvas(window, bounds.width(), bounds.height())?),
+            };
             target.begin();
             // Both the dimming and the border stay outside the pixels being stitched.
             let drawn = target
                 .fill(bounds, Color::new(OVERLAY_DIM.rgb, 1.0))
                 .and_then(|()| target.outline(hole, 3.0 * scale, OVERLAY_ACCENT));
             let frame = target.end();
-            if matches!(drawn.and(frame), Ok(Frame::DeviceLost) | Err(_)) {
+            drawn.and(frame)
+        })();
+        match painted {
+            Ok(Frame::Shown) => {}
+            Ok(Frame::DeviceLost) => {
                 canvas = None;
+                window.redraw();
+            }
+            Err(error) => {
+                result.set(Some(Err(error)));
+                done.set(true);
             }
         }
     })?;
@@ -93,6 +116,7 @@ fn show_guide(graphics: Rc<Graphics>, region: Rect, scale: f32) -> Result<Window
     window.set_cutout(bounds, hole)?;
     window.set_opacity(OVERLAY_DIM.alpha);
     window.show_without_focus();
+    window.paint_now();
     Ok(guide)
 }
 

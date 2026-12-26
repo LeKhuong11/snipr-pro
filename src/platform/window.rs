@@ -406,15 +406,16 @@ impl Window {
                 None,
             )?;
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, Rc::as_ptr(&shared) as isize);
-            if kind == Kind::Popup {
-                make_transparent(hwnd)?;
-            }
             hwnd
         };
-        Ok(Self {
+        let window = Self {
             handle: WindowRef(hwnd),
             shared,
-        })
+        };
+        if kind == Kind::Popup {
+            make_transparent(hwnd)?;
+        }
+        Ok(window)
     }
 
     /// The user cannot make the window smaller than this; sizes at 100% scaling.
