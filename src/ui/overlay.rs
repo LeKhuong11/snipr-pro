@@ -391,7 +391,7 @@ impl Toolbar {
                 canvas.stroke_rounded(area, radius, 1.5 * scale, OVERLAY_ACCENT)?;
             }
             let (icon, label) = match tool {
-                Tool::Capture => (Icon::Crop, "Chụp"),
+                Tool::Capture => (Icon::Camera, "Chụp"),
                 Tool::Color => (Icon::Eyedropper, "Lấy màu"),
                 Tool::Close => (Icon::Close, ""),
             };

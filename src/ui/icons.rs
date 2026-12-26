@@ -22,6 +22,7 @@ pub enum Icon {
     Text,
     Counter,
     Crop,
+    Camera,
     Eyedropper,
     Close,
     Undo,
@@ -42,6 +43,10 @@ fn draw_on_grid(canvas: &Canvas, icon: Icon, color: Color) -> Result<()> {
     match icon {
         Icon::Rect => canvas.stroke_rounded(Rect::new(3, 5, 17, 15), 1.5, STROKE, color)?,
         Icon::Ellipse => canvas.stroke_ellipse(Rect::new(3, 5, 17, 15), STROKE, color)?,
+        Icon::Camera => {
+            canvas.stroke_rounded(Rect::new(2, 6, 18, 17), 2.0, STROKE, color)?;
+            canvas.stroke_ellipse(Rect::new(7, 8, 13, 14), STROKE, color)?;
+        }
         Icon::Counter => canvas.stroke_ellipse(circle, STROKE, color)?,
         Icon::Redact => {
             canvas.fill(Rect::new(3, 3, 10, 10), color)?;
@@ -101,6 +106,7 @@ fn lines(icon: Icon) -> &'static [Line] {
             &[(6.0, 2.0), (6.0, 14.0), (18.0, 14.0)],
             &[(2.0, 6.0), (14.0, 6.0), (14.0, 18.0)],
         ],
+        Icon::Camera => &[&[(6.0, 6.0), (7.5, 3.0), (12.5, 3.0), (14.0, 6.0)]],
         Icon::Eyedropper => &[
             &[
                 (3.0, 17.0),
