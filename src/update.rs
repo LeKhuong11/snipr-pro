@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::{fs, io, thread};
 
-use crate::config::behavior::{UPDATE_FIRST_CHECK, UPDATE_INTERVAL};
+use crate::config::behavior::UPDATE_INTERVAL;
 use crate::platform::window::UpdateSender;
 use crate::platform::{Result, crypto, http};
 use crate::settings;
@@ -57,8 +57,7 @@ impl Updater {
         }
     }
 
-    /// Looks for a newer version now and then for as long as the app runs. Failures
-    /// are not reported: the user did not ask for anything.
+    /// Checks at startup and periodically while the app runs.
     pub fn watch(&self) {
         if let Ok(exe) = std::env::current_exe() {
             // Left by the last update. May still be in use right after it.
@@ -66,7 +65,6 @@ impl Updater {
         }
         let (state, sender) = (self.state.clone(), self.sender);
         thread::spawn(move || {
-            thread::sleep(UPDATE_FIRST_CHECK);
             loop {
                 if settings::load().check_updates
                     && let Ok(Some(release)) = check()

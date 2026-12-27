@@ -39,7 +39,7 @@
 - 🖱️ Kéo ảnh từ popup thả sang app khác
 - 📋 Mở **Sửa ảnh từ clipboard** ở khay hệ thống để dán ảnh hoặc kéo thả file ảnh vào trình sửa
 - 🕘 Mở lại 5 ảnh gần nhất từ khay
-- 🔄 Báo khi có bản mới, bấm một cái là cập nhật
+- 🔄 Có thể bật **Báo khi có bản mới** trong menu khay để nhận thông báo và cập nhật bằng một lần bấm
 
 Sửa xong chỉ cần chuyển sang app khác và dán, ảnh đã được copy sẵn.
 

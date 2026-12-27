@@ -116,7 +116,7 @@ App chụp màn hình cho Windows, viết bằng Rust, siêu nhẹ, đẹp, mở
 - **Lưu file luôn ghi mới hoàn toàn.** Lưu đè lên file cũ không được để sót dữ liệu cũ ở cuối file (lỗi kiểu "aCropalypse" của Snipping Tool năm 2023).
 - **Ảnh gốc copy tự động chưa được che, và có vào lịch sử `Win+V` [Bạn].** Copy bản đã che không xóa ảnh gốc khỏi lịch sử; cần thì xóa tay trong `Win+V`. Riêng đồng bộ clipboard lên cloud thì app chặn với ảnh gốc. **[Đề xuất]**
 - **File tạm:** kéo thả cần một file PNG tạm. App xóa file này khi thoát, và dọn file còn sót ở lần mở sau.
-- **Báo bản mới [Bạn]:** sau khi mở 1 phút rồi mỗi 24 giờ, app hỏi GitHub Releases có bản mới không. Có thì hiện thông báo ở khay; bấm vào, hoặc chọn trong menu khay, rồi đồng ý thì app tải về, thay file exe và mở lại. Không tự cập nhật khi chưa hỏi. Tắt thông báo được trong menu khay.
+- **Báo bản mới [Bạn]:** tùy chọn mặc định tắt. Khi người dùng bật từ menu khay, app kiểm tra GitHub Releases ở chế độ nền khi mở app và theo chu kỳ 24 giờ. Có bản mới thì app hiện thông báo ở khay. Bấm thông báo hoặc chọn mục cập nhật trong menu khay để xác nhận tải và cài đặt.
   - Chỉ nhận bản có chữ ký đúng khóa của tác giả và có số phiên bản cao hơn. Khóa bí mật nằm ngoài repo.
   - Kiểm tra bị lỗi mạng thì bỏ qua, lần sau thử lại. Cập nhật không được thì hỏi có mở trang tải về không.
   - Đang có ảnh sửa dở khi tải xong thì không tự mở lại, chỉ báo.

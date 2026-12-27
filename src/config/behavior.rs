@@ -2,9 +2,7 @@
 
 use std::time::Duration;
 
-/// When to look for a new version. The delay leaves the network alone while
-/// Windows is still starting up.
-pub const UPDATE_FIRST_CHECK: Duration = Duration::from_secs(60);
+/// Time between checks after the initial startup check.
 pub const UPDATE_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
 pub const POPUP_VISIBLE_MS: u32 = 6000;

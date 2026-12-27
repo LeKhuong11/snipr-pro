@@ -22,7 +22,7 @@ impl Default for Settings {
             width: 1,
             solid: false,
             print_screen: true,
-            check_updates: true,
+            check_updates: false,
         }
     }
 }
@@ -92,7 +92,7 @@ mod tests {
         width: 2,
         solid: true,
         print_screen: false,
-        check_updates: false,
+        check_updates: true,
     };
 
     #[test]
@@ -113,5 +113,12 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(Settings::parse(text), expected);
+    }
+
+    #[test]
+    fn update_checks_require_an_explicit_opt_in() {
+        assert!(!Settings::default().check_updates);
+        assert!(!Settings::parse("color=2\n").check_updates);
+        assert!(Settings::parse("check_updates=true\n").check_updates);
     }
 }
