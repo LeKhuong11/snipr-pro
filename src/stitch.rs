@@ -68,11 +68,18 @@ impl Stitch {
         if rows.len() != previous.len() || frame.width != self.image.width {
             return Added::Gap;
         }
-        let movement = [RowMatch::Full, RowMatch::Body, RowMatch::Bands]
-            .into_iter()
-            .map(|kind| movement(previous, &rows, kind))
-            .find(|movement| !matches!(movement, Movement::Gap))
-            .unwrap_or(Movement::Gap);
+        let movement = [
+            RowMatch::Full,
+            RowMatch::Body,
+            RowMatch::Bands,
+            RowMatch::BandPair(1),
+            RowMatch::BandPair(0),
+            RowMatch::BandPair(2),
+        ]
+        .into_iter()
+        .map(|kind| movement(previous, &rows, kind))
+        .find(|movement| !matches!(movement, Movement::Gap))
+        .unwrap_or(Movement::Gap);
         let (offset, matched) = match movement {
             Movement::Forward(offset, overlap) => (offset, overlap),
             Movement::Still | Movement::Backward => return Added::Unchanged,
@@ -233,6 +240,7 @@ enum RowMatch {
     Full,
     Body,
     Bands,
+    BandPair(usize),
 }
 
 impl RowMatch {
@@ -241,6 +249,7 @@ impl RowMatch {
             Self::Full => std::slice::from_ref(&row.full),
             Self::Body => std::slice::from_ref(&row.body),
             Self::Bands => &row.bands,
+            Self::BandPair(left) => &row.bands[left..left + 2],
         }
     }
 
@@ -249,6 +258,10 @@ impl RowMatch {
             Self::Full => (a.full == b.full).then_some(a.full),
             Self::Body => (a.body == b.body).then_some(a.body),
             Self::Bands => matching_bands(a, b),
+            Self::BandPair(_) => {
+                let keys = self.keys(a);
+                (keys == self.keys(b)).then_some(keys[0].rotate_left(13) ^ keys[1])
+            }
         }
     }
 }
@@ -264,8 +277,25 @@ fn movement(previous: &[RowKey], next: &[RowKey], kind: RowMatch) -> Movement {
     let still = overlap(previous, next, kind);
     let approximate = matches!(kind, RowMatch::Bands);
     if !approximate && still.hits == previous.len() {
-        return Movement::Still;
+        // An unchanged strip may be a sidebar, not the scrolling content.
+        return if matches!(kind, RowMatch::BandPair(_)) {
+            Movement::Gap
+        } else {
+            Movement::Still
+        };
     }
+    let mut aligned = previous.iter().zip(next);
+    let first_change = aligned.position(|(a, b)| kind.matching(a, b).is_none());
+    let stationary_score = first_change.map_or_else(
+        || still.score(),
+        |top| {
+            // Fixed browser chrome can have more detail than the page being scrolled.
+            let bottom = aligned
+                .rposition(|(a, b)| kind.matching(a, b).is_none())
+                .map_or(top + 1, |last| top + last + 2);
+            overlap(&previous[top..bottom], &next[top..bottom], kind).score()
+        },
+    );
     let min_hits = (previous.len() / 5).max(MIN_MATCH);
     let mut best = None::<(isize, Overlap)>;
     let mut ambiguous = false;
@@ -278,7 +308,7 @@ fn movement(previous: &[RowKey], next: &[RowKey], kind: RowMatch) -> Movement {
         if matched.hits < min_hits
             || matched.run < MIN_MATCH
             || matched.details < 3
-            || matched.score() <= still.score()
+            || matched.score() <= stationary_score
         {
             continue;
         }
@@ -345,21 +375,48 @@ fn overlap(previous: &[RowKey], next: &[RowKey], kind: RowMatch) -> Overlap {
 }
 
 fn candidates(previous: &[RowKey], next: &[RowKey], kind: RowMatch, min_hits: usize) -> Vec<isize> {
+    let offsets = ranked_offsets(previous, next, kind, min_hits, false);
+    if offsets.is_empty() {
+        // Adjacent changes can identify a shift even when every row repeats.
+        return ranked_offsets(previous, next, kind, min_hits, true);
+    }
+    offsets
+}
+
+fn ranked_offsets(
+    previous: &[RowKey],
+    next: &[RowKey],
+    kind: RowMatch,
+    min_hits: usize,
+    transitions: bool,
+) -> Vec<isize> {
     let reach = previous.len().saturating_sub(min_hits);
     let mut votes = vec![0usize; reach * 2 + 1];
-    let mut index = HashMap::<u64, ([usize; MAX_ANCHOR_REPEATS], usize)>::new();
+    let mut index = HashMap::new();
     // Frequent keys are mainly background or repeated decoration. Ignore them as anchors.
     for band in 0..kind.keys(&previous[0]).len() {
+        let anchor = |rows: &[RowKey], at: usize| {
+            let key = kind.keys(&rows[at])[band];
+            if !transitions {
+                return Some((key, key));
+            }
+            let before = kind.keys(rows.get(at.checked_sub(1)?)?)[band];
+            (before != key).then_some((before, key))
+        };
         index.clear();
-        for (at, row) in previous.iter().enumerate() {
-            let (positions, count) = index.entry(kind.keys(row)[band]).or_default();
+        for at in 0..previous.len() {
+            let Some(key) = anchor(previous, at) else {
+                continue;
+            };
+            let (positions, count) = index.entry(key).or_insert(([0; MAX_ANCHOR_REPEATS], 0));
             if *count < positions.len() {
                 positions[*count] = at;
             }
             *count += 1;
         }
-        for (at, row) in next.iter().enumerate() {
-            if let Some((positions, count)) = index.get(&kind.keys(row)[band])
+        for at in 0..next.len() {
+            if let Some(key) = anchor(next, at)
+                && let Some((positions, count)) = index.get(&key)
                 && *count <= positions.len()
             {
                 for &before in &positions[..*count] {
@@ -390,6 +447,69 @@ fn candidates(previous: &[RowKey], next: &[RowKey], kind: RowMatch, min_hits: us
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stitches_wide_frames_with_fixed_side_columns() {
+        let frame = |top: u8| Image {
+            width: 64,
+            height: 80,
+            pixels: (0..80)
+                .flat_map(|row| {
+                    [row + 100, row + top, row + top, row + 100]
+                        .into_iter()
+                        .flat_map(|shade| [shade, shade, shade, 255].repeat(16))
+                })
+                .collect(),
+        };
+        let mut stitch = Stitch::new(frame(0));
+        assert_eq!(stitch.add(&frame(4)), Added::Extended);
+        assert_eq!(stitch.add(&frame(0)), Added::Unchanged);
+        let image = stitch.finish();
+        assert_eq!(image.height, 84);
+        for (row, pixels) in image.pixels.chunks_exact(image.stride()).enumerate() {
+            assert_eq!(pixels[16 * BYTES_PER_PIXEL], row as u8);
+        }
+    }
+
+    #[test]
+    fn fixed_browser_chrome_does_not_outscore_scrolling_content() {
+        let content: Vec<_> = [10, 20, 10, 30, 20, 40, 30, 10, 40, 20]
+            .into_iter()
+            .flat_map(|row| [row; 8])
+            .collect();
+        let frame = |top: usize, len: usize| Image {
+            width: 32,
+            height: (112 + len) as i32,
+            pixels: (64..176)
+                .take(96)
+                .chain(content[top..top + len].iter().copied())
+                .chain(160..176)
+                .flat_map(|row| [row, row, row, 255].repeat(32))
+                .collect(),
+        };
+        let mut stitch = Stitch::new(frame(0, 64));
+        assert_eq!(stitch.add(&frame(4, 64)), Added::Extended);
+        assert_eq!(stitch.add(&frame(0, 64)), Added::Unchanged);
+        assert_eq!(stitch.finish().pixels, frame(0, 68).pixels);
+    }
+
+    #[test]
+    fn stitches_a_small_scroll_when_each_row_repeats() {
+        let pixels: Vec<u8> = [10, 20, 10, 30, 20, 40, 30, 10, 40, 20, 30, 40]
+            .into_iter()
+            .flat_map(|row| [row, row, row, 255].repeat(32 * 8))
+            .collect();
+        let stride = 32 * BYTES_PER_PIXEL;
+        let frame = |top: usize| Image {
+            width: 32,
+            height: 80,
+            pixels: pixels[top * stride..(top + 80) * stride].to_vec(),
+        };
+        let mut stitch = Stitch::new(frame(0));
+        assert_eq!(stitch.add(&frame(4)), Added::Extended);
+        assert_eq!(stitch.add(&frame(0)), Added::Unchanged);
+        assert_eq!(stitch.finish().pixels, pixels[..84 * stride]);
+    }
 
     fn viewport(top: u8) -> Image {
         let pixels = [240, 241]
