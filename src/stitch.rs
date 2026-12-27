@@ -12,6 +12,7 @@ const MIN_MATCH: usize = 12;
 const MAX_ANCHOR_REPEATS: usize = 4;
 const MAX_CANDIDATES: usize = 12;
 const MAX_REWIND_CHECKPOINTS: usize = 8;
+const MAX_REPAINT_ROWS: usize = 96;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Added {
@@ -54,6 +55,14 @@ impl Stitch {
     }
 
     pub fn add(&mut self, frame: &Image) -> Added {
+        self.add_frame(frame, false)
+    }
+
+    pub fn add_during_hover(&mut self, frame: &Image) -> Added {
+        self.add_frame(frame, true)
+    }
+
+    fn add_frame(&mut self, frame: &Image, allow_repaint: bool) -> Added {
         let rows = row_keys(frame);
         let previous = &self.latest_rows;
         if rows.len() != previous.len() || frame.width != self.image.width {
@@ -67,6 +76,9 @@ impl Stitch {
         let (offset, matched) = match movement {
             Movement::Forward(offset, overlap) => (offset, overlap),
             Movement::Still | Movement::Backward => return Added::Unchanged,
+            Movement::Gap if allow_repaint && localized_repaint(previous, &rows) => {
+                return Added::Unchanged;
+            }
             Movement::Gap if self.matches_joined_content(&rows) => return Added::Unchanged,
             Movement::Gap => return Added::Gap,
         };
@@ -133,6 +145,38 @@ struct RowKey {
     full: u64,
     body: u64,
     bands: [u64; BANDS],
+}
+
+fn localized_repaint(previous: &[RowKey], next: &[RowKey]) -> bool {
+    let mut changed = previous
+        .iter()
+        .zip(next)
+        .enumerate()
+        .filter_map(|(y, (a, b))| (a.full != b.full).then_some(y));
+    let Some(top) = changed.next() else {
+        return false;
+    };
+    let bottom = changed.next_back().unwrap_or(top) + 1;
+    if bottom - top > (previous.len() / 8).min(MAX_REPAINT_ROWS) {
+        return false;
+    }
+
+    if overlap(previous, next, RowMatch::Full).details >= MIN_MATCH {
+        return true;
+    }
+    let above = top.checked_sub(1).and_then(|y| previous.get(y));
+    let below = previous.get(bottom);
+    let Some(background) = above.or(below) else {
+        return false;
+    };
+    // A sparse control can change color in place, but disappearing content is still a gap.
+    previous[top..bottom]
+        .iter()
+        .zip(&next[top..bottom])
+        .filter(|(a, b)| a.full != b.full && a.full != background.full && b.full != background.full)
+        .take(3)
+        .count()
+        == 3
 }
 
 fn row_keys(image: &Image) -> Vec<RowKey> {
@@ -479,5 +523,24 @@ mod tests {
         assert_eq!(stitch.height(), 1200);
         assert_eq!(stitch.add(&frame(800)), Added::Gap);
         assert_eq!(stitch.height(), 1200);
+    }
+
+    #[test]
+    fn a_local_repaint_is_only_ignored_in_hover_mode() {
+        let frame = |button| Image {
+            width: 32,
+            height: 540,
+            pixels: (0..540)
+                .flat_map(|y| {
+                    let value = if (200..232).contains(&y) { button } else { 255 };
+                    [value, value, value, 255].repeat(32)
+                })
+                .collect(),
+        };
+        let mut stitch = Stitch::new(frame(100));
+        assert_eq!(stitch.add_during_hover(&frame(130)), Added::Unchanged);
+        assert_eq!(stitch.add(&frame(130)), Added::Gap);
+        assert_eq!(stitch.height(), 540);
+        assert_eq!(stitch.add(&frame(255)), Added::Gap);
     }
 }

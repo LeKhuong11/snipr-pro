@@ -13,6 +13,7 @@ pub mod hotkey;
 pub mod http;
 pub mod png;
 pub mod process;
+pub mod scroll_input;
 pub mod tray;
 pub mod window;
 

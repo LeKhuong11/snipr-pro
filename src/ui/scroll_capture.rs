@@ -10,6 +10,7 @@ use crate::geometry::{Point, Rect};
 use crate::image::Image;
 use crate::platform::d2d::{Canvas, Color, Frame, Graphics};
 use crate::platform::desktop::{self, Monitor};
+use crate::platform::scroll_input::ScrollWheel;
 use crate::platform::window::{self, Event, Kind, Window, WindowRef};
 use crate::platform::{Result, capture};
 use crate::stitch::{Added, Stitch};
@@ -25,6 +26,22 @@ fn warning_border(elapsed: Duration) -> Option<bool> {
 }
 
 type Completion = Result<Option<Image>>;
+
+#[derive(Default)]
+struct ScrollActivity {
+    started: bool,
+}
+
+impl ScrollActivity {
+    fn observe(&mut self, status: Added, wheel: bool, checking_final_gap: bool) -> Added {
+        self.started |= wheel || status == Added::Extended;
+        if status == Added::Gap && !self.started && !checking_final_gap {
+            Added::Unchanged
+        } else {
+            status
+        }
+    }
+}
 
 pub fn run(
     graphics: Rc<Graphics>,
@@ -60,11 +77,13 @@ pub fn run(
         finish_partial: false,
         warning_flash: None,
         gap_since: None,
+        activity: ScrollActivity::default(),
     };
     let control = Window::new(Kind::Popup, placement.area, move |window, event| {
         state.on(window, event);
     })?;
     let window = control.handle();
+    let _wheel = ScrollWheel::watch(region.expand(scaled(32, monitor.scale))).ok();
     // Keep wheel input with the app being captured.
     window.show_without_focus();
     window.start_timer(SAMPLE_MS);
@@ -205,6 +224,7 @@ struct State {
     finish_partial: bool,
     warning_flash: Option<(Instant, bool)>,
     gap_since: Option<Instant>,
+    activity: ScrollActivity,
 }
 
 impl State {
@@ -279,7 +299,16 @@ impl State {
         }
         let frame = frame?;
         if let Some(stitch) = &mut self.stitch {
-            let status = stitch.add(&frame);
+            let wheel = ScrollWheel::take();
+            // Timer samples must keep the gap visible while Finish awaits confirmation.
+            let checking_final_gap = finishing || self.finish_partial;
+            // A local repaint can hide a real jump once the user starts scrolling.
+            let status = if checking_final_gap || wheel || self.activity.started {
+                stitch.add(&frame)
+            } else {
+                stitch.add_during_hover(&frame)
+            };
+            let status = self.activity.observe(status, wheel, checking_final_gap);
             if status == Added::Gap {
                 // A frame taken during a scrolling animation may not match yet.
                 let since = self.gap_since.get_or_insert_with(Instant::now);
@@ -407,6 +436,32 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pointer_only_changes_do_not_warn_before_a_scroll() {
+        let mut activity = ScrollActivity::default();
+        for _ in 0..5 {
+            assert_eq!(activity.observe(Added::Gap, false, false), Added::Unchanged);
+        }
+        assert_eq!(activity.observe(Added::Gap, true, false), Added::Gap);
+    }
+
+    #[test]
+    fn confirmed_scroll_without_a_wheel_event_also_enables_warnings() {
+        let mut activity = ScrollActivity::default();
+        assert_eq!(
+            activity.observe(Added::Extended, false, false),
+            Added::Extended
+        );
+        assert_eq!(activity.observe(Added::Gap, false, false), Added::Gap);
+    }
+
+    #[test]
+    fn finishing_checks_for_a_gap_even_without_a_wheel_event() {
+        let mut activity = ScrollActivity::default();
+        assert_eq!(activity.observe(Added::Gap, false, false), Added::Unchanged);
+        assert_eq!(activity.observe(Added::Gap, false, true), Added::Gap);
+    }
 
     #[test]
     fn gap_warning_flashes_three_times_then_stops() {
