@@ -1,6 +1,6 @@
 //! Joins successive views of a vertically scrolled region.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::hash::{DefaultHasher, Hasher};
 
 use crate::geometry::Rect;
@@ -11,6 +11,7 @@ const MAX_BYTES: usize = 96 * 1024 * 1024;
 const MIN_MATCH: usize = 12;
 const MAX_ANCHOR_REPEATS: usize = 4;
 const MAX_CANDIDATES: usize = 12;
+const MAX_REWIND_CHECKPOINTS: usize = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Added {
@@ -23,6 +24,12 @@ pub enum Added {
 pub struct Stitch {
     image: Image,
     latest_rows: Vec<RowKey>,
+    rewind_checkpoints: VecDeque<Checkpoint>,
+}
+
+struct Checkpoint {
+    top: i32,
+    rows: Vec<RowKey>,
 }
 
 impl Stitch {
@@ -35,7 +42,11 @@ impl Stitch {
 
     pub fn new(image: Image) -> Self {
         let latest_rows = row_keys(&image);
-        Self { image, latest_rows }
+        Self {
+            image,
+            latest_rows,
+            rewind_checkpoints: VecDeque::new(),
+        }
     }
 
     pub fn height(&self) -> i32 {
@@ -56,6 +67,7 @@ impl Stitch {
         let (offset, matched) = match movement {
             Movement::Forward(offset, overlap) => (offset, overlap),
             Movement::Still | Movement::Backward => return Added::Unchanged,
+            Movement::Gap if self.matches_joined_content(&rows) => return Added::Unchanged,
             Movement::Gap => return Added::Gap,
         };
 
@@ -76,9 +88,38 @@ impl Stitch {
         self.image
             .pixels
             .extend_from_slice(&frame.pixels[matched.end * stride..]);
+        let checkpoint_top = self.image.height - frame.height;
         self.image.height = height;
-        self.latest_rows = rows;
+        let previous = std::mem::replace(&mut self.latest_rows, rows);
+        // Keep overlapping checkpoints so older joined content can be recognized on rewind.
+        if self
+            .rewind_checkpoints
+            .back()
+            .is_none_or(|last| checkpoint_top - last.top >= frame.height / 2)
+        {
+            if self.rewind_checkpoints.len() == MAX_REWIND_CHECKPOINTS {
+                self.rewind_checkpoints.pop_front();
+            }
+            self.rewind_checkpoints.push_back(Checkpoint {
+                top: checkpoint_top,
+                rows: previous,
+            });
+        }
         Added::Extended
+    }
+
+    fn matches_joined_content(&self, rows: &[RowKey]) -> bool {
+        let latest_top = self.image.height - rows.len() as i32;
+        self.rewind_checkpoints.iter().rev().any(|checkpoint| {
+            // Rewind matches can clear the warning but never change the stitched image.
+            [RowMatch::Full, RowMatch::Body].into_iter().any(|kind| {
+                match movement(&checkpoint.rows, rows, kind) {
+                    Movement::Still | Movement::Backward => true,
+                    Movement::Forward(offset, _) => checkpoint.top + offset as i32 <= latest_top,
+                    Movement::Gap => false,
+                }
+            })
+        })
     }
 
     pub fn finish(self) -> Image {
@@ -350,6 +391,24 @@ mod tests {
         assert_eq!(stitch.add(&viewport(120)), Added::Gap);
         assert_eq!(stitch.add(&viewport(30)), Added::Extended);
         assert_eq!(stitch.finish().height, 94);
+    }
+
+    #[test]
+    fn rewinding_past_the_last_view_does_not_keep_reporting_a_gap() {
+        let mut stitch = Stitch::new(viewport(0));
+        for offset in [20, 40, 60, 80] {
+            assert_eq!(stitch.add(&viewport(offset)), Added::Extended);
+        }
+        assert_eq!(stitch.add(&viewport(150)), Added::Gap);
+        for offset in [5, 12, 24, 40, 60, 80] {
+            assert_eq!(
+                stitch.add(&viewport(offset)),
+                Added::Unchanged,
+                "offset {offset}"
+            );
+        }
+        assert_eq!(stitch.add(&viewport(95)), Added::Extended);
+        assert_eq!(stitch.finish().height, 159);
     }
 
     #[test]
