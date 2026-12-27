@@ -32,6 +32,28 @@ struct Toolbar {
     buttons: [(Tool, Rect); 4],
 }
 
+#[derive(PartialEq, Eq)]
+struct MousePreview {
+    region: Option<Rect>,
+    monitor: Option<Rect>,
+    hovered: Option<Tool>,
+    color_cursor: Option<Point>,
+}
+
+impl MousePreview {
+    fn new(selection: &Selection, toolbar: Option<&Toolbar>) -> Self {
+        let cursor = selection.cursor();
+        let over_toolbar = toolbar.is_some_and(|bar| bar.area.contains(cursor));
+        Self {
+            region: selection.area(),
+            monitor: selection.monitor_under_cursor(),
+            hovered: toolbar.and_then(|bar| bar.hit(cursor)),
+            // Only the eyedropper is drawn at the exact pointer position.
+            color_cursor: (selection.mode() == Mode::Color && !over_toolbar).then_some(cursor),
+        }
+    }
+}
+
 /// Loads the graphics driver and fonts ahead of time, which otherwise makes the
 /// first capture several times slower than the rest.
 pub fn warm_up(graphics: &Graphics, window: WindowRef) -> Result<()> {
@@ -139,6 +161,8 @@ impl Overlay {
 
 impl State {
     fn on(&mut self, window: WindowRef, event: Event) {
+        let before_move = matches!(event, Event::MouseMove(_))
+            .then(|| MousePreview::new(&self.selection, self.toolbar.as_ref()));
         let input = match event {
             Event::Paint => {
                 match self.paint(window) {
@@ -218,7 +242,11 @@ impl State {
                 } else {
                     Cursor::Cross
                 });
-                window.redraw();
+                if before_move.is_none_or(|before| {
+                    before != MousePreview::new(&self.selection, self.toolbar.as_ref())
+                }) {
+                    window.redraw();
+                }
             }
         }
     }
@@ -583,6 +611,31 @@ fn draw_hint(canvas: &Canvas, visible: Rect, scale: f32, hint: &str, color: Colo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mouse_preview_changes_only_when_something_visible_moves() {
+        let area = Rect::new(0, 0, 1000, 800);
+        let toolbar = Toolbar::new(&Monitor {
+            area,
+            work_area: area,
+            scale: 1.0,
+        });
+        let origin = Point { x: 100, y: 200 };
+        let mut selection = Selection::new(vec![area], vec![], origin);
+        let original = MousePreview::new(&selection, Some(&toolbar));
+        for x in 101..=200 {
+            selection.on(Input::Move(Point { x, y: 200 }));
+            assert!(original == MousePreview::new(&selection, Some(&toolbar)));
+        }
+        selection.on(Input::Move(toolbar.buttons[0].1.center()));
+        assert!(original != MousePreview::new(&selection, Some(&toolbar)));
+
+        selection.on(Input::Mode(Mode::Color));
+        selection.on(Input::Move(origin));
+        let color = MousePreview::new(&selection, Some(&toolbar));
+        selection.on(Input::Move(Point { x: 101, y: 200 }));
+        assert!(color != MousePreview::new(&selection, Some(&toolbar)));
+    }
 
     #[test]
     fn scroll_height_uses_the_selected_monitor_and_accepts_exact_thresholds() {

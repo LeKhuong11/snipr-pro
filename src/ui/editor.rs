@@ -225,7 +225,7 @@ impl State {
                 self.receive("Không mở được file này.", window, image);
                 Ok(())
             }),
-            Event::Deactivated => self.copy_changes(window),
+            Event::Deactivated => self.copy_changes(window).map(drop),
             Event::Close => self.copy_and_close(window),
             _ => return,
         };
@@ -700,7 +700,7 @@ impl State {
     fn copy(&mut self, window: WindowRef) -> Result<()> {
         self.finish_typing()?;
         if self.document.is_some() {
-            self.write_to_clipboard(window)?;
+            drop(self.write_to_clipboard(window)?);
             self.close(window);
         }
         Ok(())
@@ -708,29 +708,30 @@ impl State {
 
     /// Lets the user paste right after editing. Without new edits the clipboard is
     /// left alone, because it may hold something else by now.
-    fn copy_changes(&mut self, window: WindowRef) -> Result<()> {
+    fn copy_changes(&mut self, window: WindowRef) -> Result<Option<Image>> {
         self.finish_typing()?;
         if self.document.as_ref().map(Document::edits) == self.copied.as_ref() {
-            return Ok(());
+            return Ok(None);
         }
         self.write_to_clipboard(window)
     }
 
     fn copy_and_close(&mut self, window: WindowRef) -> Result<()> {
-        self.copy_changes(window)?;
+        drop(self.copy_changes(window)?);
         self.close(window);
         Ok(())
     }
 
-    fn write_to_clipboard(&mut self, window: WindowRef) -> Result<()> {
+    fn write_to_clipboard(&mut self, window: WindowRef) -> Result<Option<Image>> {
         let Some(document) = &self.document else {
-            return Ok(());
+            return Ok(None);
         };
         // Also when copying fails: the user is told once, and can still close.
         self.copied = Some(document.edits().clone());
-        clipboard::write_edited(window, &render::flatten(&self.graphics, document)?)?;
+        let image = render::flatten(&self.graphics, document)?;
+        clipboard::write_edited(window, &image)?;
         self.mark_exported();
-        Ok(())
+        Ok(Some(image))
     }
 
     fn mark_exported(&mut self) {
@@ -741,9 +742,13 @@ impl State {
 
     /// Pins the finished image where this window is, and closes the window.
     fn pin(&mut self, window: WindowRef) -> Result<()> {
-        self.copy_changes(window)?;
+        let copied = self.copy_changes(window)?;
         if let Some(document) = &self.document {
-            let image = Rc::new(render::flatten(&self.graphics, document)?);
+            // A changed document already has a flattened image from the clipboard write.
+            let image = Rc::new(match copied {
+                Some(image) => image,
+                None => render::flatten(&self.graphics, document)?,
+            });
             let center = window.area().center();
             self.shared.request(Request::Pin(image, center));
             self.close(window);
