@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::hash::{DefaultHasher, Hasher};
+use std::ops::Range;
 
 use crate::geometry::Rect;
 use crate::image::{BYTES_PER_PIXEL, Image};
@@ -24,8 +25,21 @@ pub enum Added {
 
 pub struct Stitch {
     image: Image,
+    /// The view that was joined last.
+    latest: Image,
     latest_rows: Vec<RowKey>,
     rewind_checkpoints: VecDeque<Checkpoint>,
+    steps: Vec<Step>,
+    /// Rows at the bottom that were the same in every view.
+    footer: usize,
+}
+
+/// One extension of the image.
+struct Step {
+    old_height: usize,
+    offset: usize,
+    /// Columns that did not scroll, such as those of a sidebar.
+    fixed: Vec<Range<usize>>,
 }
 
 struct Checkpoint {
@@ -44,9 +58,12 @@ impl Stitch {
     pub fn new(image: Image) -> Self {
         let latest_rows = row_keys(&image);
         Self {
+            footer: image.height as usize,
+            latest: image.clone(),
             image,
             latest_rows,
             rewind_checkpoints: VecDeque::new(),
+            steps: Vec::new(),
         }
     }
 
@@ -99,14 +116,36 @@ impl Stitch {
         {
             return Added::Limit;
         }
-        // Replace everything below the shared seam, including any fixed footer.
-        let tail = self.image.height as usize - rows.len();
+        let footer = previous
+            .iter()
+            .rev()
+            .zip(rows.iter().rev())
+            .take_while(|(a, b)| a.full == b.full)
+            .count();
+        let fixed = fixed_columns(&self.latest, frame, offset);
+        // Replace everything below the shared seam, including any fixed footer. Fixed
+        // columns keep what they already show; `finish` completes them.
+        let old_height = self.image.height as usize;
+        let shift = old_height - rows.len() + offset;
+        for y in matched.end..rows.len() - offset {
+            let mut from = 0;
+            for keep in &fixed {
+                copy_cells(&mut self.image, y + shift, frame, y, from..keep.start);
+                from = keep.end;
+            }
+            let rest = from..frame.width as usize;
+            copy_cells(&mut self.image, y + shift, frame, y, rest);
+        }
         self.image
             .pixels
-            .truncate((tail + matched.end + offset) * stride);
-        self.image
-            .pixels
-            .extend_from_slice(&frame.pixels[matched.end * stride..]);
+            .extend_from_slice(&frame.pixels[(rows.len() - offset) * stride..]);
+        self.footer = self.footer.min(footer);
+        self.latest.clone_from(frame);
+        self.steps.push(Step {
+            old_height,
+            offset,
+            fixed,
+        });
         let checkpoint_top = self.image.height - frame.height;
         self.image.height = height;
         let previous = std::mem::replace(&mut self.latest_rows, rows);
@@ -141,9 +180,96 @@ impl Stitch {
         })
     }
 
-    pub fn finish(self) -> Image {
+    pub fn finish(mut self) -> Image {
+        if self.steps.is_empty() {
+            return self.image;
+        }
+        let body = 0..self.latest.height as usize - self.footer;
+        let mut backgrounds = HashMap::new();
+        for step in &self.steps {
+            let top = step.old_height - self.footer;
+            for x in step.fixed.iter().cloned().flatten() {
+                let color = *backgrounds
+                    .entry(x)
+                    .or_insert_with(|| most_common_color(&self.latest, x, body.clone()));
+                for y in top..top + step.offset {
+                    let at = y * self.image.stride() + x * BYTES_PER_PIXEL;
+                    self.image.pixels[at..at + BYTES_PER_PIXEL].copy_from_slice(&color);
+                }
+            }
+        }
+        // The footer may have been covered by the columns just filled.
+        let footer = self.footer * self.image.stride();
+        let (to, from) = (self.image.pixels.len(), self.latest.pixels.len());
+        self.image.pixels[to - footer..].copy_from_slice(&self.latest.pixels[from - footer..]);
         self.image
     }
+}
+
+fn copy_cells(to: &mut Image, to_y: usize, from: &Image, from_y: usize, columns: Range<usize>) {
+    let cells = |y: usize| {
+        let row = y * from.stride();
+        row + columns.start * BYTES_PER_PIXEL..row + columns.end * BYTES_PER_PIXEL
+    };
+    to.pixels[cells(to_y)].copy_from_slice(&from.pixels[cells(from_y)]);
+}
+
+/// The columns that stayed in place while the rest moved up by `offset` rows.
+fn fixed_columns(previous: &Image, next: &Image, offset: usize) -> Vec<Range<usize>> {
+    let width = next.width as usize;
+    let row = |image: &'_ Image, y: usize| {
+        let start = y * image.stride();
+        start..start + image.stride()
+    };
+    let changed = |y: &usize| previous.pixels[row(previous, *y)] != next.pixels[row(next, *y)];
+    let mut rows = 0..next.height as usize;
+    // Bars above and below the scrolling part say nothing about their columns.
+    let (Some(top), Some(bottom)) = (rows.clone().find(changed), rows.rfind(changed)) else {
+        return Vec::new();
+    };
+    // For each column, how many pixels contradict "stayed" and "scrolled".
+    let mut contradictions = vec![(0u32, 0u32); width];
+    let count = |before: &[u8], after: &[u8], add: &mut dyn FnMut(usize)| {
+        let cells = before.as_chunks::<BYTES_PER_PIXEL>().0.iter();
+        for (x, (a, b)) in cells
+            .zip(after.as_chunks::<BYTES_PER_PIXEL>().0)
+            .enumerate()
+        {
+            if a != b {
+                add(x);
+            }
+        }
+    };
+    for y in top..=bottom {
+        let after = &next.pixels[row(next, y)];
+        let before = &previous.pixels[row(previous, y)];
+        count(before, after, &mut |x| contradictions[x].0 += 1);
+        if y + offset <= bottom {
+            let before = &previous.pixels[row(previous, y + offset)];
+            count(before, after, &mut |x| contradictions[x].1 += 1);
+        }
+    }
+    let mut fixed: Vec<Range<usize>> = Vec::new();
+    for (x, (stayed, scrolled)) in contradictions.into_iter().enumerate() {
+        // Clearly more, so that an animation in scrolling content does not count.
+        if scrolled > stayed * 2 {
+            match fixed.last_mut() {
+                Some(last) if last.end == x => last.end += 1,
+                _ => fixed.push(x..x + 1),
+            }
+        }
+    }
+    fixed
+}
+
+fn most_common_color(image: &Image, x: usize, rows: Range<usize>) -> [u8; BYTES_PER_PIXEL] {
+    let cells = image.pixels.as_chunks::<BYTES_PER_PIXEL>().0;
+    let mut colors: Vec<_> = rows.map(|y| cells[y * image.width as usize + x]).collect();
+    colors.sort_unstable();
+    colors
+        .chunk_by(|a, b| a == b)
+        .max_by_key(|same| same.len())
+        .map_or([255; BYTES_PER_PIXEL], |same| same[0])
 }
 
 const BANDS: usize = 4;
@@ -662,5 +788,95 @@ mod tests {
         assert_eq!(stitch.add(&frame(130)), Added::Gap);
         assert_eq!(stitch.height(), 540);
         assert_eq!(stitch.add(&frame(255)), Added::Gap);
+    }
+
+    const PANEL: u8 = 220;
+
+    /// Side panels with a few marks on a plain background, around scrolling content.
+    /// The last `footer` rows are a bar across the whole width.
+    fn with_side_panels(top: usize, panel_top: usize, footer: usize) -> Image {
+        const HEIGHT: usize = 80;
+        let panel = |y: usize| match y + panel_top {
+            y if y % 20 < 6 => y as u8,
+            _ => PANEL,
+        };
+        Image {
+            width: 64,
+            height: HEIGHT as i32,
+            pixels: (0..HEIGHT)
+                .flat_map(|y| {
+                    let shades = if y >= HEIGHT - footer {
+                        [250 + (y % 4) as u8; 4]
+                    } else {
+                        let content = (top + y) as u8;
+                        [panel(y), content, content, panel(y)]
+                    };
+                    shades
+                        .into_iter()
+                        .flat_map(|shade| [shade, shade, shade, 255].repeat(16))
+                })
+                .collect(),
+        }
+    }
+
+    fn column(image: &Image, x: usize) -> Vec<u8> {
+        let rows = image.pixels.chunks_exact(image.stride());
+        rows.map(|row| row[x * BYTES_PER_PIXEL]).collect()
+    }
+
+    #[test]
+    fn panels_that_do_not_scroll_appear_once() {
+        let first = with_side_panels(0, 0, 0);
+        let mut stitch = Stitch::new(first.clone());
+        for top in [10, 25, 60] {
+            assert_eq!(stitch.add(&with_side_panels(top, 0, 0)), Added::Extended);
+        }
+        let image = stitch.finish();
+        assert_eq!(column(&image, 20), (0..140).collect::<Vec<u8>>());
+        for x in [0, 15, 48, 63] {
+            let mut expected = column(&first, x);
+            expected.resize(140, PANEL);
+            assert_eq!(column(&image, x), expected, "column {x}");
+        }
+    }
+
+    #[test]
+    fn a_fixed_footer_stays_whole_below_panels_that_do_not_scroll() {
+        let first = with_side_panels(0, 0, 8);
+        let mut stitch = Stitch::new(first.clone());
+        // The first step is shorter than the footer.
+        for top in [5, 25, 30] {
+            assert_eq!(stitch.add(&with_side_panels(top, 0, 8)), Added::Extended);
+        }
+        let image = stitch.finish();
+        let footer = &column(&first, 0)[72..];
+        for x in [0, 20, 63] {
+            let mut expected = column(&first, x)[..72].to_vec();
+            if x == 20 {
+                expected.extend(72..102);
+            } else {
+                expected.resize(102, PANEL);
+            }
+            expected.extend(footer);
+            assert_eq!(column(&image, x), expected, "column {x}");
+        }
+    }
+
+    #[test]
+    fn panels_that_stop_scrolling_are_not_repeated_from_then_on() {
+        let mut stitch = Stitch::new(with_side_panels(0, 0, 0));
+        // They move along for 10 rows, then stick.
+        for (top, panel_top) in [(10, 10), (30, 10), (50, 10)] {
+            assert_eq!(
+                stitch.add(&with_side_panels(top, panel_top, 0)),
+                Added::Extended
+            );
+        }
+        let image = stitch.finish();
+        let mut expected = column(&with_side_panels(0, 0, 0), 0)[..10].to_vec();
+        expected.extend(column(&with_side_panels(0, 10, 0), 0));
+        expected.resize(130, PANEL);
+        assert_eq!(column(&image, 0), expected);
+        assert_eq!(column(&image, 20), (0..130).collect::<Vec<u8>>());
     }
 }
