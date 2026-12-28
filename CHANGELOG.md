@@ -2,7 +2,7 @@
 
 Versions are `major.minor.patch`: patch for fixes, minor for new features, major for changes that break something people rely on.
 
-## 1.2.0 - 2026-12-27
+## 1.2.0 - 2026-12-28
 
 - Capture scrolling content as one long image. The app highlights the selected region and warns when it cannot align the next frame.
 - Pick an on-screen color and copy its HEX code, with a live HEX and RGB preview.
