@@ -8,6 +8,10 @@ Versions are `major.minor.patch`: patch for fixes, minor for new features, major
 - Pick an on-screen color and copy its HEX code, with a live HEX and RGB preview.
 - Add gradient backgrounds, adjustable padding, and rounded corners in the editor.
 - Resize pinned images by dragging any corner while keeping their proportions.
+- Fix a crash when deleting or undoing an annotation while dragging it.
+- Fix long pinned images closing when zoomed in too far.
+- Check for updates as soon as the option is turned on.
+- Copy, redact and scroll-capture faster, and use less memory for recent images.
 
 ## 1.1.0 - 2026-12-25
 

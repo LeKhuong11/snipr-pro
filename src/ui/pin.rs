@@ -13,7 +13,7 @@ use crate::config::layout::pin::*;
 use crate::geometry::{Point, Rect};
 use crate::image::Image;
 use crate::platform::Result;
-use crate::platform::d2d::{Canvas, Frame, Graphics, Texture};
+use crate::platform::d2d::{Canvas, Frame, Graphics, MAX_SIDE, Texture};
 use crate::platform::desktop::{self, Monitor};
 use crate::platform::window::{self, Cursor, Event, Key, Kind, Window, WindowRef};
 
@@ -88,8 +88,9 @@ fn zoomed(zoom: f32, notches: f32, image: Rect) -> f32 {
 }
 
 fn clamp_zoom(zoom: f32, image: Rect) -> f32 {
-    let smallest = (PIN_MIN_SIDE as f32 / image.width().max(image.height()) as f32).min(1.0);
-    zoom.clamp(smallest, PIN_MAX_ZOOM)
+    let longest = image.width().max(image.height()) as f32;
+    let smallest = (PIN_MIN_SIDE as f32 / longest).min(1.0);
+    zoom.clamp(smallest, PIN_MAX_ZOOM.min(MAX_SIDE as f32 / longest))
 }
 
 /// `area` at a new zoom, so that the image point below `mouse` stays below it.
@@ -362,6 +363,8 @@ mod tests {
         assert_eq!(zoomed(1.0, -99.0, IMAGE) * 400.0, PIN_MIN_SIDE as f32);
         // Tiny images are never forced to grow.
         assert_eq!(zoomed(1.0, -9.0, Rect::new(0, 0, 20, 5)), 1.0);
+        let long = Rect::new(0, 0, 1280, 8192);
+        assert_eq!(zoomed(1.0, 99.0, long), 2.0);
         assert_eq!(faded(1.0, 5.0), 1.0);
         assert_eq!(faded(1.0, -50.0), PIN_MIN_OPACITY);
     }

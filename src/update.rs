@@ -7,6 +7,7 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::{fs, io, thread};
 
@@ -47,6 +48,8 @@ pub enum State {
 pub struct Updater {
     state: Arc<Mutex<State>>,
     sender: UpdateSender,
+    /// Makes the thread started by `watch` check without waiting any longer.
+    wake: Option<Sender<()>>,
 }
 
 impl Updater {
@@ -54,16 +57,19 @@ impl Updater {
         Self {
             state: Arc::default(),
             sender,
+            wake: None,
         }
     }
 
     /// Checks at startup and periodically while the app runs.
-    pub fn watch(&self) {
+    pub fn watch(&mut self) {
         if let Ok(exe) = std::env::current_exe() {
             // Left by the last update. May still be in use right after it.
             let _ = fs::remove_file(with_suffix(&exe, ".old"));
         }
         let (state, sender) = (self.state.clone(), self.sender);
+        let (wake, woken) = mpsc::channel();
+        self.wake = Some(wake);
         thread::spawn(move || {
             loop {
                 if settings::load().check_updates
@@ -75,9 +81,18 @@ impl Updater {
                         sender.send();
                     }
                 }
-                thread::sleep(UPDATE_INTERVAL);
+                if let Err(RecvTimeoutError::Disconnected) = woken.recv_timeout(UPDATE_INTERVAL) {
+                    return;
+                }
             }
         });
+    }
+
+    /// Checks right away, if the settings allow it.
+    pub fn check_now(&self) {
+        if let Some(wake) = &self.wake {
+            let _ = wake.send(());
+        }
     }
 
     pub fn state(&self) -> State {

@@ -21,6 +21,7 @@ use crate::platform::d2d::{Canvas, Color, Frame, Graphics, Text, Texture};
 use crate::platform::desktop::Monitor;
 use crate::platform::window::{self, Cursor, Event, Key, Kind, Window, WindowRef};
 use crate::platform::{Result, clipboard, decode, process};
+use crate::redact;
 use crate::text_edit::TextEdit;
 use crate::view::View;
 
@@ -151,6 +152,12 @@ struct Typing {
     index: Option<usize>,
 }
 
+/// What the canvas needs to show the document.
+struct Picture {
+    image: Texture,
+    mosaic: Texture,
+}
+
 struct State {
     graphics: Rc<Graphics>,
     shared: Rc<Shared>,
@@ -165,8 +172,7 @@ struct State {
     /// The image follows the window size until the user zooms.
     is_fitted: bool,
     canvas: Option<Canvas>,
-    /// The image with its redactions, and the redactions it was made with.
-    picture: Option<(Texture, Vec<Annotation>)>,
+    picture: Option<Picture>,
     last_background: Background,
     padding_motion: Option<(f32, Instant)>,
     tool: Tool,
@@ -180,6 +186,7 @@ struct State {
 impl State {
     fn on(&mut self, window: WindowRef, event: Event) {
         self.follow_window(window);
+        let hovered = self.hovered;
         let handled = match event {
             Event::Paint => self.on_paint(window),
             Event::Resized => Ok(()),
@@ -235,7 +242,10 @@ impl State {
         let document = self.document.as_ref();
         self.unexported
             .set(document.is_some_and(Document::has_unexported_edits));
-        if event != Event::Paint {
+        let is_idle_move = matches!(event, Event::MouseMove(_))
+            && matches!(self.action, Action::None)
+            && self.hovered == hovered;
+        if event != Event::Paint && !is_idle_move {
             window.redraw();
         }
     }
@@ -371,6 +381,8 @@ impl State {
             let background = document.edits().background;
             step(document);
             self.selected = None;
+            // A drag refers to its annotation by index, which may be gone now.
+            self.action = Action::None;
             if document.crop() != crop {
                 self.is_fitted = true;
             }
@@ -463,6 +475,8 @@ impl State {
 
     fn delete_selected(&mut self) {
         if let Some(index) = self.selected.take() {
+            // The deleted annotation may be the one being dragged.
+            self.action = Action::None;
             self.edit(|all| {
                 all.remove(index);
             });
@@ -1045,7 +1059,7 @@ impl State {
             None => self.graphics.canvas(window, self.size.0, self.size.1)?,
         };
         let annotations = self.visible_annotations();
-        self.update_picture(&canvas, &annotations)?;
+        self.load_picture(&canvas)?;
         canvas.begin();
         let drawn = self.draw(&canvas, &annotations);
         let frame = canvas.end();
@@ -1053,20 +1067,12 @@ impl State {
         drawn.and(frame)
     }
 
-    fn update_picture(&mut self, canvas: &Canvas, annotations: &[Annotation]) -> Result<()> {
-        let Some(document) = &self.document else {
-            return Ok(());
-        };
-        let is_current = self.picture.as_ref().is_some_and(|(_, made_with)| {
-            annotations
-                .iter()
-                .filter(|a| a.is_redaction())
-                .eq(made_with)
-        });
-        if !is_current {
-            let texture = canvas.texture(&render::redacted(&document.image, annotations))?;
-            let redactions = annotations.iter().filter(|a| a.is_redaction());
-            self.picture = Some((texture, redactions.cloned().collect()));
+    fn load_picture(&mut self, canvas: &Canvas) -> Result<()> {
+        if let (Some(document), None) = (&self.document, &self.picture) {
+            self.picture = Some(Picture {
+                image: canvas.texture(&document.image)?,
+                mosaic: canvas.texture(&redact::mosaic_tile())?,
+            });
         }
         Ok(())
     }
@@ -1077,7 +1083,7 @@ impl State {
         canvas.place(1.0, 0.0, 0.0);
         canvas.fill(Rect::new(0, 0, width, height), theme.backdrop)?;
         let layout = self.layout();
-        let (Some(document), Some((picture, _))) = (&self.document, &self.picture) else {
+        let (Some(document), Some(picture)) = (&self.document, &self.picture) else {
             return self.draw_empty(canvas);
         };
 
@@ -1101,9 +1107,12 @@ impl State {
                 FRAME_RADIUS,
                 || {
                     if self.view.zoom < 1.0 {
-                        canvas.draw_scaled(picture, document.image.bounds());
+                        canvas.draw_scaled(&picture.image, document.image.bounds());
                     } else {
-                        canvas.draw(picture, document.crop());
+                        canvas.draw(&picture.image, document.crop());
+                    }
+                    for a in annotations {
+                        render::preview_redaction(canvas, &picture.mosaic, a)?;
                     }
                     for a in annotations {
                         render::draw(canvas, a)?;
@@ -1278,6 +1287,68 @@ mod tests {
             assert!(r.width() >= MIN_WIDTH && r.height() >= MIN_HEIGHT);
         }
         assert!(area(1200, 600).width() >= 1200);
+    }
+
+    /// An editor whose only annotation is being dragged.
+    fn dragging() -> (State, Window) {
+        process::init_com();
+        let owner = Window::new(Kind::Hidden, Rect::default(), |_, _| {}).unwrap();
+        let image = Image {
+            width: 400,
+            height: 300,
+            pixels: vec![255; 400 * 300 * 4],
+        };
+        let mut document = Document::new(Rc::new(image), String::new());
+        document.edit(|edits| {
+            edits.annotations.push(Annotation {
+                shape: Shape::Rect(Rect::new(50, 50, 200, 200)),
+                color: 0,
+                width: 4,
+            });
+        });
+        let mut state = State {
+            graphics: Rc::new(Graphics::new().unwrap()),
+            shared: Rc::new(Shared::new(owner.handle(), Default::default())),
+            closed: Rc::default(),
+            unexported: Rc::default(),
+            document: None,
+            copied: None,
+            size: (900, 700),
+            scale: 1.0,
+            view: View {
+                zoom: 1.0,
+                x: 0.0,
+                y: 0.0,
+            },
+            is_fitted: false,
+            canvas: None,
+            picture: None,
+            last_background: Background::default(),
+            padding_motion: None,
+            tool: Tool::Select,
+            selected: None,
+            action: Action::None,
+            typing: None,
+            hovered: None,
+            mouse_inside: true,
+        };
+        state.show(document);
+        state.grab(Point { x: 50, y: 100 }, Some(0));
+        assert!(matches!(state.action, Action::Move { .. }));
+        (state, owner)
+    }
+
+    #[test]
+    fn deleting_or_undoing_during_a_drag_ends_the_drag() {
+        let changes: [fn(&mut State); 2] =
+            [State::delete_selected, |s| s.undo_or_redo(Document::undo)];
+        for change in changes {
+            let (mut state, _owner) = dragging();
+            change(&mut state);
+            assert!(state.visible_annotations().is_empty());
+            state.release();
+            assert!(state.document.unwrap().annotations().is_empty());
+        }
     }
 
     /// Shows an editor with a test image until it is closed or time is up:

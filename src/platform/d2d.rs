@@ -22,6 +22,9 @@ use crate::image::Image;
 
 const DPI: f32 = 96.0;
 
+/// The largest texture or window every graphics card of the last decade can show.
+pub const MAX_SIDE: i32 = 16384;
+
 #[derive(Clone, Copy)]
 pub struct Color {
     pub rgb: u32,
@@ -479,6 +482,27 @@ impl Canvas {
         Ok(())
     }
 
+    /// Fills `area` with copies of `tile`, starting at its top-left corner.
+    pub fn fill_tiled(&self, area: Rect, tile: &Texture) -> Result<()> {
+        let extend = D2D1_BITMAP_BRUSH_PROPERTIES {
+            extendModeX: D2D1_EXTEND_MODE_WRAP,
+            extendModeY: D2D1_EXTEND_MODE_WRAP,
+            interpolationMode: D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+        };
+        let start = D2D1_BRUSH_PROPERTIES {
+            opacity: 1.0,
+            transform: Matrix3x2::translation(area.left as f32, area.top as f32),
+        };
+        // SAFETY: both property structs live through the call.
+        unsafe {
+            let brush = self
+                .target
+                .CreateBitmapBrush(&tile.0, Some(&extend), Some(&start))?;
+            self.target.FillRectangle(&rect_f(area), &brush);
+        }
+        Ok(())
+    }
+
     pub fn fill_gradient(&self, area: Rect, radius: f32, stops: &[(f32, u32)]) -> Result<()> {
         let stops: Vec<_> = stops
             .iter()
@@ -704,5 +728,30 @@ fn ellipse_in(area: Rect) -> D2D1_ELLIPSE {
         },
         radiusX: radius_x,
         radiusY: radius_y,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::redact;
+
+    #[test]
+    fn a_tiled_mosaic_looks_like_the_exported_one() {
+        crate::platform::process::init_com();
+        let mut exported = Image {
+            width: 70,
+            height: 50,
+            pixels: vec![255; 70 * 50 * 4],
+        };
+        let area = Rect::new(7, 3, 52, 41);
+        let shown = Graphics::new()
+            .unwrap()
+            .draw_on(&exported, |canvas| {
+                canvas.fill_tiled(area, &canvas.texture(&redact::mosaic_tile())?)
+            })
+            .unwrap();
+        redact::mosaic(&mut exported, area);
+        assert!(shown == exported);
     }
 }

@@ -6,10 +6,8 @@ use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::core::Result;
 
+use super::d2d::MAX_SIDE;
 use crate::image::{BYTES_PER_PIXEL, Image};
-
-/// The largest texture every graphics card of the last decade can show.
-const MAX_SIDE: u32 = 16384;
 
 /// Transparent parts become white, so the result can be edited like a capture.
 pub fn decode(bytes: &[u8]) -> Result<Image> {
@@ -35,7 +33,7 @@ pub fn decode(bytes: &[u8]) -> Result<Image> {
         )?;
         let (mut width, mut height) = (0, 0);
         converter.GetSize(&mut width, &mut height)?;
-        if width == 0 || height == 0 || width.max(height) > MAX_SIDE {
+        if width == 0 || height == 0 || width.max(height) > MAX_SIDE as u32 {
             return Err(E_INVALIDARG.into());
         }
         let stride = width as usize * BYTES_PER_PIXEL;

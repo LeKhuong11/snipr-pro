@@ -26,6 +26,19 @@ pub fn mosaic(image: &mut Image, area: Rect) {
     }
 }
 
+/// The part of a mosaic that repeats.
+pub fn mosaic_tile() -> Image {
+    let side = MOSAIC_BLOCK_SIZE * 2;
+    let mut tile = Image {
+        width: side,
+        height: side,
+        pixels: vec![0; (side * side) as usize * BYTES_PER_PIXEL],
+    };
+    let area = tile.bounds();
+    mosaic(&mut tile, area);
+    tile
+}
+
 /// Covers `area` with one color, given as `0xRRGGBB`.
 pub fn solid(image: &mut Image, area: Rect, color: u32) {
     if let Some(area) = area.intersect(&image.bounds()) {

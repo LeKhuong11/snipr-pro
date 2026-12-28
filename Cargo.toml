@@ -42,3 +42,7 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# Image loops run several times faster, for about 100 KB more.
+[profile.release.package.snipr-pro]
+opt-level = 3

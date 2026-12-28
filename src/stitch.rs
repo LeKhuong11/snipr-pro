@@ -80,6 +80,10 @@ impl Stitch {
     }
 
     fn add_frame(&mut self, frame: &Image, allow_repaint: bool) -> Added {
+        // Much cheaper than hashing, and the usual case while nothing scrolls.
+        if *frame == self.latest {
+            return Added::Unchanged;
+        }
         let rows = row_keys(frame);
         let previous = &self.latest_rows;
         if rows.len() != previous.len() || frame.width != self.image.width {

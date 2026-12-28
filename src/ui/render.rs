@@ -8,7 +8,7 @@ use crate::document::{Background, Document};
 use crate::geometry::{Point, Rect};
 use crate::image::Image;
 use crate::platform::Result;
-use crate::platform::d2d::{Canvas, Color, Graphics};
+use crate::platform::d2d::{Canvas, Color, Graphics, Texture};
 use crate::redact;
 
 pub const BACKGROUNDS: [(&str, &[(f32, u32)]); 7] = [
@@ -94,6 +94,16 @@ pub fn redacted(image: &Image, annotations: &[Annotation]) -> Image {
         }
     }
     image
+}
+
+/// Shows a redaction in the editor without changing the image, which would be too
+/// slow while dragging. Exported images must use `redacted` instead.
+pub fn preview_redaction(canvas: &Canvas, mosaic: &Texture, a: &Annotation) -> Result<()> {
+    match a.shape {
+        Shape::Redact(area, Redaction::Mosaic) => canvas.fill_tiled(area, mosaic),
+        Shape::Redact(area, Redaction::Solid) => canvas.fill(area, Color::new(a.color, 1.0)),
+        _ => Ok(()),
+    }
 }
 
 /// Draws one annotation in image coordinates. Redactions are not drawn here but

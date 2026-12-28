@@ -2,12 +2,15 @@
 
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::Graphics::Imaging::*;
-use windows::Win32::System::Com::StructuredStorage::{CreateStreamOnHGlobal, GetHGlobalFromStream};
+use windows::Win32::System::Com::StructuredStorage::{
+    CreateStreamOnHGlobal, GetHGlobalFromStream, IPropertyBag2, PROPBAG2,
+};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, CoCreateInstance, STATFLAG_NONAME, STATSTG,
 };
 use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
-use windows::core::Result;
+use windows::Win32::System::Variant::VARIANT;
+use windows::core::{PWSTR, Result};
 
 use crate::image::Image;
 
@@ -21,10 +24,19 @@ pub fn encode(image: &Image) -> Result<Vec<u8>> {
         let stream = CreateStreamOnHGlobal(Default::default(), true)?;
         let encoder = factory.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null())?;
         encoder.Initialize(&stream, WICBitmapEncoderNoCache)?;
-        let mut frame = None;
-        encoder.CreateNewFrame(&mut frame, std::ptr::null_mut())?;
+        let (mut frame, mut options) = (None, None);
+        encoder.CreateNewFrame(&mut frame, &mut options)?;
         let frame = frame.ok_or(E_FAIL)?;
-        frame.Initialize(None)?;
+        let options: IPropertyBag2 = options.ok_or(E_FAIL)?;
+        let mut name: Vec<u16> = "FilterOption\0".encode_utf16().collect();
+        let option = PROPBAG2 {
+            pstrName: PWSTR(name.as_mut_ptr()),
+            ..Default::default()
+        };
+        // Faster than the default for text and photos alike, at about the same size.
+        let filter = VARIANT::from(WICPngFilterUp.0 as u8);
+        options.Write(1, &option, &filter)?;
+        frame.Initialize(&options)?;
         frame.SetSize(image.width as u32, image.height as u32)?;
         let mut format = GUID_WICPixelFormat32bppBGRA;
         frame.SetPixelFormat(&mut format)?;

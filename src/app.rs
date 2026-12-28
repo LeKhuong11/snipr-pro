@@ -97,7 +97,7 @@ pub fn run() -> Result<End> {
     } else {
         tray.notify(RUNNING);
     }
-    let updater = Updater::new(window.handle().update_sender());
+    let mut updater = Updater::new(window.handle().update_sender());
     updater.watch();
     *app.borrow_mut() = Some(App::new(graphics, tray, shared, updater));
     window::pump_until(|| false);
@@ -158,6 +158,7 @@ impl App {
             Ok(Some(MENU_CHECK_UPDATES)) => {
                 self.shared
                     .change_settings(|s| s.check_updates = !s.check_updates);
+                self.updater.check_now();
             }
             Ok(Some(MENU_UPDATE)) => self.offer_update(),
             Ok(Some(MENU_VERSION)) => process::open_url(update::RELEASES_URL),

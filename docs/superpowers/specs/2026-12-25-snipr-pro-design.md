@@ -103,7 +103,7 @@ App chụp màn hình cho Windows, viết bằng Rust, siêu nhẹ, đẹp, mở
 ### 3.5 Khay hệ thống **[Đề xuất]**
 
 - Chụp mới, sửa ảnh từ clipboard.
-- **Ảnh gần đây:** 5 ảnh gần nhất kèm chú thích, mở lại sửa tiếp được. Chỉ nằm trong RAM, thoát app là mất.
+- **Ảnh gần đây:** 5 ảnh gần nhất kèm chú thích, mở lại sửa tiếp được. Tổng dung lượng tối đa 96 MB: có ảnh cuộn dài thì giữ được ít ảnh hơn, nhưng luôn giữ ảnh mới nhất. Chỉ nằm trong RAM, thoát app là mất.
 - Bật/tắt khởi động cùng Windows, bật/tắt `PrtScn`, thoát.
 - Thoát khi có chú thích chưa copy hoặc lưu thì hỏi lại.
 
@@ -164,7 +164,7 @@ App chụp màn hình cho Windows, viết bằng Rust, siêu nhẹ, đẹp, mở
 ## 7. Phạm vi
 
 - **Hỗ trợ:** Windows 10 và 11. Giả định bạn dùng trước, chia sẻ sau nếu cần. Chưa có bộ cài.
-- **Không làm [Bạn]:** chụp lại vùng vừa rồi, quay video, chụp cuộn trang, Khung, spotlight, hẹn giờ, lịch sử lưu trên ổ đĩa.
+- **Không làm [Bạn]:** chụp lại vùng vừa rồi, quay video, Khung, spotlight, hẹn giờ, lịch sử lưu trên ổ đĩa.
 - **Chưa làm [Bạn]:** copy chữ trong ảnh (OCR). Trên máy hiện tại, bộ nhận dạng có sẵn của Windows chỉ đọc được tiếng Anh. Sau này thêm được dưới dạng một nút trong cửa sổ sửa.
 - **Không làm [Đề xuất]:** upload cloud, ghép nhiều ảnh thành một.
 

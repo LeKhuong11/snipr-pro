@@ -166,6 +166,13 @@ impl WindowRef {
         let _ = unsafe { ShowWindow(self.0, SW_SHOWNOACTIVATE) };
     }
 
+    /// Leaves the window out of screenshots while it stays visible. Fails before
+    /// Windows 10 version 2004.
+    pub fn exclude_from_capture(self) -> Result<()> {
+        // SAFETY: a stale handle only makes the call fail.
+        unsafe { SetWindowDisplayAffinity(self.0, WDA_EXCLUDEFROMCAPTURE) }
+    }
+
     pub fn hide(self) {
         // SAFETY: a stale handle only makes the call fail.
         let _ = unsafe { ShowWindow(self.0, SW_HIDE) };
@@ -531,6 +538,12 @@ pub fn set_cursor(cursor: Cursor) {
     };
     // SAFETY: system cursors are shared and never freed.
     unsafe { SetCursor(name.and_then(|name| LoadCursorW(None, name).ok())) };
+}
+
+/// Ends `pump_until` on another thread of this process.
+pub(super) fn quit_thread(id: u32) {
+    // SAFETY: only posts a message; an ended thread only makes the call fail.
+    let _ = unsafe { PostThreadMessageW(id, WM_QUIT, WPARAM(0), LPARAM(0)) };
 }
 
 fn is_down(key: VIRTUAL_KEY) -> bool {

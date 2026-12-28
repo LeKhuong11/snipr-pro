@@ -64,6 +64,7 @@ pub fn run(
         return result.take().unwrap_or(Ok(None));
     }
     let placement = Placement::choose(region, monitors, monitor);
+    let in_the_way = Rc::new(Cell::new(region.intersect(&placement.area).is_some()));
     let mut state = State {
         graphics,
         region,
@@ -78,11 +79,15 @@ pub fn run(
         warning_flash: None,
         gap_since: None,
         activity: ScrollActivity::default(),
+        in_the_way: in_the_way.clone(),
     };
     let control = Window::new(Kind::Popup, placement.area, move |window, event| {
         state.on(window, event);
     })?;
     let window = control.handle();
+    if in_the_way.get() && window.exclude_from_capture().is_ok() {
+        in_the_way.set(false);
+    }
     let _wheel = ScrollWheel::watch(region.expand(scaled(32, monitor.scale))).ok();
     // Keep wheel input with the app being captured.
     window.show_without_focus();
@@ -225,6 +230,8 @@ struct State {
     warning_flash: Option<(Instant, bool)>,
     gap_since: Option<Instant>,
     activity: ScrollActivity,
+    /// The controls would show up in the capture and must be hidden for each one.
+    in_the_way: Rc<Cell<bool>>,
 }
 
 impl State {
@@ -281,8 +288,7 @@ impl State {
         if self.status == Added::Limit {
             return Ok(());
         }
-        let overlaps = self.region.intersect(&self.placement.area).is_some();
-        if overlaps {
+        if self.in_the_way.get() {
             // Keep the buttons visible and clickable while the pointer is over them.
             if !finishing
                 && window::cursor_position().is_ok_and(|at| self.placement.area.contains(at))
@@ -294,7 +300,7 @@ impl State {
             window::wait_for_screen_update();
         }
         let frame = capture::capture(self.region);
-        if overlaps {
+        if self.in_the_way.get() {
             window.show_without_focus();
         }
         let frame = frame?;

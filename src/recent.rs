@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use crate::config::behavior::RECENT_LIMIT;
+use crate::config::behavior::{RECENT_LIMIT, RECENT_MAX_BYTES};
 use crate::document::Document;
 use crate::image::Image;
 
@@ -17,7 +17,14 @@ pub struct Recent {
 impl Recent {
     pub fn add(&mut self, document: Document) {
         self.documents.insert(0, document);
-        self.documents.truncate(RECENT_LIMIT);
+        let mut bytes = 0;
+        let kept = self.documents.iter().take_while(|d| {
+            bytes += d.image.pixels.len();
+            bytes <= RECENT_MAX_BYTES
+        });
+        // The newest one stays even if it is over the limit on its own.
+        let kept = kept.count().clamp(1, RECENT_LIMIT);
+        self.documents.truncate(kept);
     }
 
     pub fn take(&mut self, index: usize) -> Option<Document> {
@@ -63,6 +70,18 @@ mod tests {
         let mut recent = Recent::default();
         (1..=6).for_each(|width| recent.add(document(width)));
         assert_eq!(widths(&recent), [6, 5, 4, 3, 2]);
+    }
+
+    #[test]
+    fn large_images_push_out_older_ones_sooner() {
+        let half = RECENT_MAX_BYTES / 4 / 2;
+        let mut recent = Recent::default();
+        recent.add(document(1));
+        recent.add(document(half as i32));
+        recent.add(document(half as i32));
+        assert_eq!(widths(&recent), [half as i32; 2]);
+        recent.add(document(half as i32 * 3));
+        assert_eq!(widths(&recent), [half as i32 * 3]);
     }
 
     #[test]

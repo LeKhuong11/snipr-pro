@@ -10,6 +10,8 @@ pub const POPUP_SLIDE_FRAMES: i32 = 8;
 
 /// How many images the tray menu offers to reopen.
 pub const RECENT_LIMIT: usize = 5;
+/// Long scroll captures would otherwise use hundreds of megabytes.
+pub const RECENT_MAX_BYTES: usize = 96 * 1024 * 1024;
 
 /// Movement below this many pixels counts as a click, not a drag.
 pub const DRAG_THRESHOLD: i32 = 4;
