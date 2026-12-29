@@ -15,7 +15,7 @@
 
 [![Download snipr-pro.msi](https://img.shields.io/badge/%E2%AC%87_Download-snipr--pro.msi-2F6FED?style=for-the-badge)](https://github.com/LeKhuong11/snipr-pro/releases/latest/download/snipr-pro.msi)
 
-<img src="docs/images/editor.png" width="820" alt="Illustration of the editor: a screenshot with arrows, hidden phone numbers and a gradient background">
+<img src="docs/images/demo.svg" width="820" alt="Animated illustration: capture an area, hide phone numbers, mark a problem, then paste the image into a chat">
 
 </div>
 

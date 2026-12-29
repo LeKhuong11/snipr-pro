@@ -15,7 +15,7 @@
 
 [![Tải về snipr-pro.msi](https://img.shields.io/badge/%E2%AC%87_T%E1%BA%A3i_v%E1%BB%81-snipr--pro.msi-2F6FED?style=for-the-badge)](https://github.com/LeKhuong11/snipr-pro/releases/latest/download/snipr-pro.msi)
 
-<img src="docs/images/editor.png" width="820" alt="Minh họa Snipr Pro với ảnh đã chú thích, che số điện thoại và thêm nền chuyển màu">
+<img src="docs/images/demo.svg" width="820" alt="Minh họa động: chụp một vùng, che số điện thoại, khoanh chỗ lỗi rồi dán ảnh vào khung chat">
 
 </div>
 
