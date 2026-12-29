@@ -1,7 +1,7 @@
 # Builds the exe and signs update.txt, which installed copies check for updates.
-# Usage: raise the version in Cargo.toml, describe it in CHANGELOG.md, run this
-# script, then publish a GitHub release tagged v<version> with both files from
-# target\release attached.
+# Usage: raise the version in Cargo.toml, describe it in CHANGELOG.md with its date,
+# run this script, commit, then push a tag v<version>. GitHub builds the same exe
+# again and publishes the release only if it matches the one signed here.
 # GitHub builds with -BuildOnly, because the signing key never leaves the author's computer.
 param([switch]$NewKey, [switch]$BuildOnly)
 $ErrorActionPreference = 'Stop'
@@ -38,12 +38,23 @@ if ($NewKey) {
 $version = [regex]::Match([IO.File]::ReadAllText("$root\Cargo.toml"), '(?m)^version = "(.+?)"').Groups[1].Value
 $changes = [regex]::Match([IO.File]::ReadAllText("$root\CHANGELOG.md"), "(?ms)^## $([regex]::Escape($version))\b.*?\n(.*?)(?=^## |\z)")
 if (-not $changes.Success) { throw "CHANGELOG.md has no section for $version." }
+$workflow = [IO.File]::ReadAllText("$root\.github\workflows\build.yml")
+$rust = [regex]::Match($workflow, 'RUSTUP_TOOLCHAIN: ([\d.]+)').Groups[1].Value
+if ("$(rustc --version)" -notlike "rustc $rust *") { throw "GitHub builds with Rust $rust; another version makes a different exe." }
+# Other copies of dlltool make a different exe. Rust's llvm-ar acts as one under this name.
+$llvmAr = "$(rustc --print sysroot)\lib\rustlib\x86_64-pc-windows-gnu\bin\llvm-ar.exe"
+if (-not (Test-Path $llvmAr)) { throw 'Run: rustup component add llvm-tools' }
+$tools = "$root\target\tools"
+New-Item -ItemType Directory -Force $tools | Out-Null
+Copy-Item $llvmAr "$tools\dlltool.exe"
+$env:PATH = "$tools;$env:PATH"
 $exe = "$root\target\release\snipr-pro.exe"
 # A running exe cannot be overwritten; the app deletes the .old file when it starts.
 if (Test-Path $exe) { Move-Item -Force $exe "$exe.old" }
 
-# Keeps this computer's folder names out of the exe.
-$flags = @("--remap-path-prefix=$env:USERPROFILE\.cargo=cargo", "--remap-path-prefix=$root=.") |
+# Without this computer's folder names and the build time, every build is identical.
+$flags = @("--remap-path-prefix=$env:USERPROFILE\.cargo=cargo", "--remap-path-prefix=$root=.",
+    '-Clink-arg=--no-insert-timestamp') |
     ForEach-Object { "'$_'" }
 $config = "target.x86_64-pc-windows-gnu.rustflags=[$($flags -join ',')]"
 Push-Location $root
@@ -54,5 +65,5 @@ $bytes = [IO.File]::ReadAllBytes($exe)
 if ([Text.Encoding]::ASCII.GetString($bytes).Contains($env:USERPROFILE)) { throw 'The exe contains your user folder.' }
 if ($BuildOnly) { return }
 [IO.File]::WriteAllText("$root\target\release\update.txt", (New-Manifest $version $bytes))
-"Version $version is ready in target\release: attach snipr-pro.exe and update.txt to the release v$version."
+"Version $version is ready in target\release: commit it, then push the tag v$version."
 "Release notes:`n$($changes.Groups[1].Value.Trim())"

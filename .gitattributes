@@ -1,0 +1,2 @@
+# Published as is, so Git must not change its line endings.
+/target/release/update.txt -text

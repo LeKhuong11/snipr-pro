@@ -3,3 +3,4 @@
 !/target/release/
 /target/release/*
 !/target/release/snipr-pro.exe
+!/target/release/update.txt

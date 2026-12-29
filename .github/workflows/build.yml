@@ -2,7 +2,8 @@ name: Build
 
 on:
   push:
-    branches: [main, develop, msi-installer]
+    branches: [main, develop]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -28,12 +29,16 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+      - run: rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --component llvm-tools
       # The exe in the repo is left out, so only what is built here can be packed.
       - run: Remove-Item target\release\snipr-pro.exe
       - run: .\scripts\release.ps1 -BuildOnly
       - run: .\installer\build.ps1
-      - run: Get-FileHash target\release\snipr-pro.exe, target\release\snipr-pro.msi | Format-List
+      # Shown on the page of the run, to compare with a build on another computer.
+      - run: |
+          foreach ($name in 'snipr-pro.exe', 'snipr-pro.msi') {
+              "::notice title=$name::SHA-256 $((Get-FileHash target\release\$name).Hash.ToLower())"
+          }
       # Uploaded before the test, which builds newer versions over the MSI.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -43,3 +48,20 @@ jobs:
             target/release/snipr-pro.msi
           if-no-files-found: error
       - run: .\installer\test.ps1
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [check, package]
+    runs-on: windows-2025
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: snipr-pro
+          path: built
+      - run: .\scripts\publish.ps1 -Tag $env:GITHUB_REF_NAME -Built built
+        env:
+          GH_TOKEN: ${{ github.token }}
