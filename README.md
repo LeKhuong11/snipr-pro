@@ -1,64 +1,96 @@
 <div align="center">
 
-<img src="docs/images/logo.svg" width="96" alt="Logo Snipr Pro">
+<img src="docs/images/logo.svg" width="96" alt="Snipr Pro logo">
 
 # Snipr Pro
 
-**Chụp màn hình siêu nhẹ cho Windows. Chụp xong là `Ctrl+V` được ngay.**
+**A tiny screenshot tool for Windows. Capture, then paste right away with `Ctrl+V`.**
 
+**English** · [Tiếng Việt](README.vi.md)
+
+[![Build](https://github.com/LeKhuong11/snipr-pro/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/LeKhuong11/snipr-pro/actions/workflows/build.yml)
 ![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-2F6FED)
-![Rust](https://img.shields.io/badge/Rust-E43717?logo=rust&logoColor=white)
 [![MIT](https://img.shields.io/badge/License-MIT-FB8C00)](LICENSE)
-![Không gửi ảnh ra mạng](https://img.shields.io/badge/%E1%BA%A2nh-kh%C3%B4ng_g%E1%BB%ADi_ra_m%E1%BA%A1ng-8E24AA)
+[![Images stay on your computer](https://img.shields.io/badge/Images-stay_on_your_computer-8E24AA)](#-privacy)
 
-[![Tải về snipr-pro.exe](https://img.shields.io/badge/%E2%AC%87_T%E1%BA%A3i_v%E1%BB%81-snipr--pro.exe-2F6FED?style=for-the-badge)](https://github.com/LeKhuong11/snipr-pro/releases/latest/download/snipr-pro.exe)
+[![Download snipr-pro.msi](https://img.shields.io/badge/%E2%AC%87_Download-snipr--pro.msi-2F6FED?style=for-the-badge)](https://github.com/LeKhuong11/snipr-pro/releases/latest/download/snipr-pro.msi)
 
-<img src="docs/images/editor.png" width="820" alt="Minh họa Snipr Pro với ảnh đã chú thích, che số điện thoại và thêm nền chuyển màu">
+<img src="docs/images/editor.png" width="820" alt="Illustration of the editor: a screenshot with arrows, hidden phone numbers and a gradient background">
 
 </div>
 
-## 🚀 Dùng ngay
+## 🚀 Get started
 
-1. Bấm nút **Tải về** ở trên, hoặc clone repo này.
-2. Run `snipr-pro.exe`.
-3. Bấm **`Win+Shift+S`** để chụp. App chạy nền, icon nằm ở khay hệ thống.
+1. Download **snipr-pro.msi** with the button above and open it. It installs for your account only, without administrator rights.
+2. Press **`Win+Shift+S`** and select an area.
+3. Paste it anywhere, or click the small preview in the corner to edit it first.
 
-> **Về bản tải:** Snipr Pro là mã nguồn mở và xử lý ảnh trên máy. File `.exe` chưa ký số nên Windows có thể hiện cảnh báo khi mở. Bạn có thể tự build từ mã nguồn hoặc quét file tải về bằng Windows Security trước khi chạy.
+Snipr Pro runs in the background, with an icon next to the clock. You can remove it in Windows **Settings > Apps**.
 
-## ✨ Tính năng
+> The app's menus are in Vietnamese for now. The installer is in English.
 
-<img src="docs/images/popup.png" align="right" width="320" alt="Popup sau khi chụp">
+**Windows may show a warning** when you open the installer, because it is not code-signed yet. Download it only from this page. To check the file, run `Get-FileHash snipr-pro.msi` in PowerShell and compare the result with the SHA-256 on the [release page](https://github.com/LeKhuong11/snipr-pro/releases/latest).
 
-- 📸 Chụp vùng, cửa sổ hoặc cả màn hình
-- 📜 Chụp cuộn để ghép nội dung thành một ảnh dài
-- 🎨 Lấy màu dưới con trỏ, xem HEX và RGB, bấm để sao chép mã HEX
-- ✏️ Mũi tên, khung, bút, highlight, chữ, số thứ tự, cắt ảnh
-- 🖼️ Thêm nền chuyển màu, chỉnh độ dày viền và bo góc ảnh
-- 🔒 Che thông tin, người nhận không khôi phục được
-- 📌 Ghim ảnh nổi, kéo góc để đổi kích thước và chỉnh độ mờ
-- 🖱️ Kéo ảnh từ popup thả sang app khác
-- 📋 Mở **Sửa ảnh từ clipboard** ở khay hệ thống để dán ảnh hoặc kéo thả file ảnh vào trình sửa
-- 🕘 Mở lại 5 ảnh gần nhất từ khay
-- 🔄 Có thể bật **Báo khi có bản mới** trong menu khay để nhận thông báo và cập nhật bằng một lần bấm
+## ✨ Features
 
-Sửa xong chỉ cần chuyển sang app khác và dán, ảnh đã được copy sẵn.
+<img src="docs/images/popup.png" align="right" width="320" alt="The preview shown after a capture">
 
-Để chụp cuộn, chọn **Chụp cuộn** trên thanh công cụ chụp, kéo vùng cao ít nhất **50%** màn hình rồi tự cuộn xuống. Vùng cao từ **70%** dễ ghép hơn khi cuộn nhanh. Nếu có cảnh báo mất điểm nối, cuộn lại một chút rồi tiếp tục chậm hơn. Bấm **Hoàn tất** để mở ảnh dài trong trình sửa.
+- 📸 Capture an area, a window or the whole screen
+- 📜 Scroll while capturing to get one long image
+- 🎨 Pick a color from the screen and copy its HEX code
+- ✏️ Add arrows, shapes, highlights, text and numbered steps, or crop
+- 🖼️ Add a gradient background, padding and rounded corners
+- 🔒 Hide details so that nobody can recover them from the edited image
+- 📌 Pin an image on top of other windows
+- 🖱️ Drag an image from the preview into another app
+- 📋 Edit an image from the clipboard
+- 🕘 Reopen up to 5 recent images from the tray icon
 
-## ⌨️ Phím tắt
+After editing, switch to another app and paste. The edited image is already copied.
 
-| Phím | Việc |
+**Scrolling capture:** choose **Chụp cuộn** in the capture toolbar, select an area at least **50%** as tall as the screen, and scroll down. **70%** or more works better when you scroll fast. If the app warns that it lost its place, scroll back a little and continue more slowly. Click **Hoàn tất** to finish.
+
+## ⌨️ Shortcuts
+
+| Key | Action |
 |---|---|
-| `Win+Shift+S` / `PrtScn` | Chụp |
-| `Enter` / `Esc` khi chọn vùng | Cả màn hình / hủy |
-| `C` khi chọn vùng | Chuyển giữa Chụp và Lấy màu. Bấm vào điểm cần lấy để copy mã HEX |
-| `Ctrl+Z` / `Ctrl+Y` | Hoàn tác / làm lại |
-| `Ctrl+C` trong trình sửa | Sao chép ảnh đã sửa |
-| `Ctrl+S` | Lưu PNG |
-| `Ctrl` + lăn chuột trong trình sửa | Phóng to hoặc thu nhỏ ảnh |
-| Lăn chuột trên ảnh ghim | Phóng to hoặc thu nhỏ ảnh ghim |
-| `Ctrl` + lăn chuột trên ảnh ghim | Chỉnh độ mờ ảnh ghim |
+| `Win+Shift+S` / `PrtScn` | Capture |
+| `Enter` / `Esc` while selecting | Whole screen / cancel |
+| `C` while selecting | Switch between capturing and picking a color |
+| `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
+| `Ctrl+C` in the editor | Copy the edited image |
+| `Ctrl+S` | Save as PNG |
+| `Ctrl` + mouse wheel in the editor | Zoom |
+| Mouse wheel on a pinned image | Resize it |
+| `Ctrl` + mouse wheel on a pinned image | Change its opacity |
 
-> ⚠️ Đang dùng cửa sổ quyền admin thì bấm `PrtScn` thay cho `Win+Shift+S`.
+> When a window running as administrator is active, use `PrtScn` instead of `Win+Shift+S`.
 
-[Mockup tương tác](docs/mockups/ui-mockup.html) · [Lịch sử phiên bản](CHANGELOG.md) · Giấy phép [MIT](LICENSE)
+## 🔐 Privacy
+
+- **Your images are never uploaded.** There is no account, no ads and no usage tracking.
+- **The internet is used only for updates.** The app contacts GitHub only if you turn on **Báo khi có bản mới** (tell me about new versions) in the tray menu, which is off by default, or when you choose to install an update. As with any download, GitHub sees your IP address.
+- **Your typing is never recorded.** Windows reserves `Win+Shift+S`, so the app needs a keyboard hook, which lets it see key presses, to use that shortcut. It only checks for this shortcut and does not store or send any keys. You can read [the code](src/platform/hotkey.rs).
+- **Captures go to the clipboard.** If Windows clipboard history (`Win+V`) is on, the original capture stays there even after you hide details in the edited image. The app asks Windows not to sync originals to your other devices. Edited images may sync if you turned that on in Windows.
+- **Little is kept on disk.** Recent images are held in memory until you quit. Images you drag out of the preview are written to a temporary folder, which is cleared when the app quits and starts. Your settings are in `%APPDATA%\snipr-pro` and stay there after you uninstall.
+
+## 🛡️ Security
+
+- The app installs an update only if it is signed with the author's key, which is not stored on GitHub.
+- GitHub builds and tests every release from the code in this repository. It publishes only if its exe is identical to the one the author signed.
+
+Found a security problem? Please [report it privately](SECURITY.md). For anything else, [open an issue](https://github.com/LeKhuong11/snipr-pro/issues).
+
+## 🔧 Build from source
+
+You need [Rust](https://rustup.rs). In PowerShell:
+
+```powershell
+rustup toolchain install 1.101.0-x86_64-pc-windows-gnu --profile minimal --component llvm-tools
+$env:RUSTUP_TOOLCHAIN = '1.101.0-x86_64-pc-windows-gnu'
+powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -BuildOnly
+```
+
+The exe is written to `target\release\snipr-pro.exe`.
+
+[Changelog](CHANGELOG.md) · [MIT license](LICENSE)
