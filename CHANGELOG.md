@@ -2,6 +2,10 @@
 
 Versions are `major.minor.patch`: patch for fixes, minor for new features, major for changes that break something people rely on.
 
+## 1.3.0 - unreleased
+
+- Show the app icon, name and version on the exe file.
+
 ## 1.2.0 - 2026-12-28
 
 - Capture scrolling content as one long image. The app highlights the selected region and warns when it cannot align the next frame.
