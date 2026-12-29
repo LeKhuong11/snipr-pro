@@ -2,7 +2,8 @@
 # Usage: raise the version in Cargo.toml, describe it in CHANGELOG.md, run this
 # script, then publish a GitHub release tagged v<version> with both files from
 # target\release attached.
-param([switch]$NewKey)
+# GitHub builds with -BuildOnly, because the signing key never leaves the author's computer.
+param([switch]$NewKey, [switch]$BuildOnly)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $keyFile = Join-Path $env:USERPROFILE '.snipr-pro\signing.key'
@@ -51,6 +52,7 @@ if ($LASTEXITCODE -ne 0) { throw 'The build failed.' }
 
 $bytes = [IO.File]::ReadAllBytes($exe)
 if ([Text.Encoding]::ASCII.GetString($bytes).Contains($env:USERPROFILE)) { throw 'The exe contains your user folder.' }
+if ($BuildOnly) { return }
 [IO.File]::WriteAllText("$root\target\release\update.txt", (New-Manifest $version $bytes))
 "Version $version is ready in target\release: attach snipr-pro.exe and update.txt to the release v$version."
 "Release notes:`n$($changes.Groups[1].Value.Trim())"

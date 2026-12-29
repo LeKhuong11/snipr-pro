@@ -115,6 +115,8 @@ impl App {
             Event::TrayMenu => self.show_menu(window),
             Event::TaskbarCreated => self.tray.add(),
             Event::LaunchedAgain => self.tray.notify(RUNNING),
+            // The installer asks this before it replaces or removes the exe.
+            Event::Close => self.quit(),
             Event::TrayMessageClick => self.offer_update(),
             Event::UpdateChanged => self.show_update_state(),
             Event::PopupClosed(closed) => {

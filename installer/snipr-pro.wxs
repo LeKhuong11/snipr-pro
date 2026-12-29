@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Installs for the current user only: no administrator rights, and the app can still
+     replace its own exe when it updates itself. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi" xmlns:util="http://schemas.microsoft.com/wix/UtilExtension">
+  <?define RunKey = "Software\Microsoft\Windows\CurrentVersion\Run" ?>
+  <?define AppKey = "Software\Snipr Pro" ?>
+
+  <!-- UpgradeCode ties all versions together and must never change. -->
+  <Product Id="*" Name="Snipr Pro" Language="1033" Version="$(var.Version)" Manufacturer="LeKhuong11"
+           UpgradeCode="FB7492A7-6E99-428C-BB75-FD40627C1286">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"
+             Description="Snipr Pro $(var.Version)" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Snipr Pro is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="app.ico" SourceFile="assets\icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="app.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/LeKhuong11/snipr-pro" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <!-- The app has no visible window, so Windows would not offer to close it. -->
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
+    <util:CloseApplication Id="CloseApp" Target="snipr-pro.exe" CloseMessage="yes" RebootPrompt="no" Timeout="10" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="ProgramsFolder" Name="Programs">
+          <Directory Id="INSTALLFOLDER" Name="Snipr Pro" />
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+    </Directory>
+
+    <Feature Id="App" Title="Snipr Pro" Level="1">
+      <Component Id="App" Directory="INSTALLFOLDER" Guid="FD802A66-F41B-4BAF-82D3-CF8024E03B10">
+        <File Id="AppExe" Name="snipr-pro.exe" Source="target\release\snipr-pro.exe" />
+        <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Snipr Pro" Target="[#AppExe]"
+                  WorkingDirectory="INSTALLFOLDER" Icon="app.ico" />
+        <RegistryValue Root="HKCU" Key="$(var.AppKey)" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
+        <!-- Left behind when the app updates itself. -->
+        <RemoveFile Id="OldExe" Name="snipr-pro.exe.old" On="uninstall" />
+        <RemoveFile Id="NewExe" Name="snipr-pro.exe.new" On="uninstall" />
+        <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+        <RemoveFolder Id="RemoveProgramsFolder" Directory="ProgramsFolder" On="uninstall" />
+      </Component>
+      <!-- The same entry the app's tray menu switches on and off, see src/platform/autostart.rs. -->
+      <Component Id="Autostart" Directory="INSTALLFOLDER" Guid="0ED700F0-E214-4224-9011-1694D2ACF94E">
+        <Condition>AUTOSTART = 1</Condition>
+        <RegistryValue Root="HKCU" Key="$(var.RunKey)" Name="Snipr Pro" Type="string"
+                       Value="&quot;[#AppExe]&quot;" KeyPath="yes" />
+      </Component>
+    </Feature>
+
+    <!-- A first install suggests starting with Windows; an upgrade keeps what the user chose.
+         Without a dialog, a first install needs AUTOSTART=1 on the command line. -->
+    <Property Id="AUTOSTART" Secure="yes" />
+    <Property Id="STARTSWITHWINDOWS">
+      <RegistrySearch Id="FindAutostart" Root="HKCU" Key="$(var.RunKey)" Name="Snipr Pro" Type="raw" />
+    </Property>
+    <Property Id="INSTALLEDBEFORE">
+      <RegistrySearch Id="FindInstalled" Root="HKCU" Key="$(var.AppKey)" Name="Installed" Type="raw" />
+    </Property>
+    <CustomAction Id="SuggestAutostart" Property="AUTOSTART" Value="1" />
+    <CustomAction Id="KeepAutostart" Property="AUTOSTART" Value="1" />
+
+    <!-- Also covers an entry made from the tray menu, which the installer does not know. -->
+    <SetProperty Id="WixQuietExec64CmdLine" After="CostFinalize" Sequence="execute"
+                 Value="&quot;[System64Folder]reg.exe&quot; delete &quot;HKCU\$(var.RunKey)&quot; /v &quot;Snipr Pro&quot; /f" />
+    <CustomAction Id="RemoveAutostart" BinaryKey="WixCA" DllEntry="WixQuietExec64" Execute="immediate" Return="ignore" />
+    <CustomAction Id="LaunchApp" FileKey="AppExe" ExeCommand="" Execute="immediate" Return="asyncNoWait" />
+
+    <InstallUISequence>
+      <Custom Action="SuggestAutostart" After="AppSearch">NOT AUTOSTART AND (STARTSWITHWINDOWS OR NOT INSTALLEDBEFORE)</Custom>
+    </InstallUISequence>
+    <InstallExecuteSequence>
+      <Custom Action="KeepAutostart" After="AppSearch">NOT AUTOSTART AND STARTSWITHWINDOWS AND UILevel &lt; 5</Custom>
+      <Custom Action="RemoveAutostart" Before="InstallFinalize">REMOVE = "ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="LaunchApp" After="InstallFinalize">NOT REMOVE AND UILevel = 5</Custom>
+    </InstallExecuteSequence>
+
+    <WixVariable Id="WixUIDialogBmp" Value="installer\dialog.bmp" />
+    <WixVariable Id="WixUIBannerBmp" Value="installer\banner.bmp" />
+    <Binary Id="SideBmp" SourceFile="installer\side.bmp" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALTEXT"
+              Value="Snipr Pro is running in the background. Press Win+Shift+S to capture. More options are in the tray icon next to the clock." />
+
+    <!-- WixUI_Minimal with one page of our own instead of the license page. -->
+    <UI Id="InstallerUI">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Segoe UI" Size="8" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Segoe UI" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Segoe UI" Size="9" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+      <Property Id="WixUI_Mode" Value="Minimal" />
+
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+
+      <Dialog Id="InstallDlg" Width="370" Height="270" Title="[ProductName] Setup">
+        <Control Id="Side" Type="Bitmap" X="0" Y="0" Width="123" Height="234" TabSkip="no" Text="SideBmp" />
+        <Control Id="Title" Type="Text" X="135" Y="20" Width="220" Height="20" Transparent="yes" NoPrefix="yes"
+                 Text="{\WixUI_Font_Bigger}[ProductName] [ProductVersion]" />
+        <Control Id="Description" Type="Text" X="135" Y="46" Width="220" Height="30" Transparent="yes" NoPrefix="yes"
+                 Text="A free, open-source screenshot tool. Capture, annotate and hide sensitive details." />
+        <Control Id="Where" Type="Text" X="135" Y="84" Width="220" Height="44" Transparent="yes" NoPrefix="yes"
+                 Text="Installs for your account only, without administrator rights, in:&#13;&#10;[INSTALLFOLDER]" />
+        <Control Id="Autostart" Type="CheckBox" X="135" Y="140" Width="220" Height="17" Property="AUTOSTART"
+                 CheckBoxValue="1" Text="&amp;Start Snipr Pro when I sign in to Windows" />
+        <Control Id="AutostartHint" Type="Text" X="147" Y="158" Width="208" Height="20" Transparent="yes" NoPrefix="yes"
+                 Text="You can change this later from the tray icon." />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Install" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="&amp;Install">
+          <Publish Event="EndDialog" Value="Return">1</Publish>
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="CancelDlg">1</Publish>
+        </Control>
+      </Dialog>
+
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999">1</Publish>
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg">1</Publish>
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg">1</Publish>
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg">1</Publish>
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg">1</Publish>
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg">1</Publish>
+
+      <InstallUISequence>
+        <Show Dialog="InstallDlg" Before="ProgressDlg">NOT Installed</Show>
+      </InstallUISequence>
+    </UI>
+    <UIRef Id="WixUI_Common" />
+  </Product>
+</Wix>
