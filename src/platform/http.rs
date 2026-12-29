@@ -30,8 +30,9 @@ impl Drop for Handle {
 }
 
 /// Follows redirects, but never to plain HTTP. Fails on any status but 200 and
-/// when the answer is longer than `limit` bytes.
-pub fn get(host: &str, path: &str, limit: usize) -> Result<Vec<u8>> {
+/// when the answer is longer than `limit` bytes. `progress` gets the percentage
+/// done after every part, if the server tells the size.
+pub fn get(host: &str, path: &str, limit: usize, progress: impl Fn(u32)) -> Result<Vec<u8>> {
     // SAFETY: all strings and buffers outlive the calls they are passed to, and
     // the handles are closed in reverse order of opening.
     unsafe {
@@ -61,20 +62,25 @@ pub fn get(host: &str, path: &str, limit: usize) -> Result<Vec<u8>> {
         WinHttpSendRequest(request.0, None, None, 0, 0, 0)?;
         WinHttpReceiveResponse(request.0, std::ptr::null_mut())?;
 
-        let mut status = 0u32;
-        let mut size = size_of::<u32>() as u32;
-        WinHttpQueryHeaders(
-            request.0,
-            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-            PCWSTR::null(),
-            Some((&raw mut status).cast()),
-            &mut size,
-            std::ptr::null_mut(),
-        )?;
+        let header = |id| {
+            let mut value = 0u32;
+            let mut size = size_of::<u32>() as u32;
+            WinHttpQueryHeaders(
+                request.0,
+                id | WINHTTP_QUERY_FLAG_NUMBER,
+                PCWSTR::null(),
+                Some((&raw mut value).cast()),
+                &mut size,
+                std::ptr::null_mut(),
+            )
+            .map(|()| value)
+        };
+        let status = header(WINHTTP_QUERY_STATUS_CODE)?;
         if status != STATUS_OK {
             return Err(Error::new(E_FAIL, format!("HTTP {status}")));
         }
 
+        let length = header(WINHTTP_QUERY_CONTENT_LENGTH).unwrap_or(0) as usize;
         let mut body = Vec::new();
         let mut chunk = vec![0u8; CHUNK];
         loop {
@@ -92,6 +98,29 @@ pub fn get(host: &str, path: &str, limit: usize) -> Result<Vec<u8>> {
             if body.len() > limit {
                 return Err(Error::new(E_FAIL, "too long"));
             }
+            if let Some(percent) = (body.len() * 100).checked_div(length) {
+                progress(percent.min(100) as u32);
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    /// Needs the network: `cargo test -- --ignored downloads_report_their_progress`
+    #[test]
+    #[ignore]
+    fn downloads_report_their_progress() {
+        const PATH: &str = "/LeKhuong11/snipr-pro/releases/latest/download/snipr-pro.exe";
+        const LIMIT: usize = 32 * 1024 * 1024;
+        let seen = RefCell::new(Vec::new());
+        let body = get("github.com", PATH, LIMIT, |p| seen.borrow_mut().push(p)).unwrap();
+        let seen = seen.into_inner();
+        assert!(body.starts_with(b"MZ"));
+        assert!(seen.is_sorted() && seen.len() > 2, "{seen:?}");
+        assert_eq!(seen.last(), Some(&100));
     }
 }

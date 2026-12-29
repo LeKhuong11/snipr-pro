@@ -21,6 +21,9 @@ mod view;
 
 use platform::process;
 
+/// Tells the new version that it was just installed from within the app.
+const UPDATED_ARGUMENT: &str = "--updated";
+
 fn main() {
     if let Err(e) = start() {
         process::show_error(
@@ -37,12 +40,15 @@ fn start() -> platform::Result<()> {
     };
     // Files left behind by a crash or by apps that still had them open.
     temp_files::clear();
-    let result = app::run();
+    let is_updated = std::env::args_os().any(|argument| argument == UPDATED_ARGUMENT);
+    let result = app::run(is_updated);
     temp_files::clear();
     if result? == app::End::Restart {
         // Otherwise the new process would find this one still running.
         drop(instance);
-        std::process::Command::new(std::env::current_exe()?).spawn()?;
+        std::process::Command::new(std::env::current_exe()?)
+            .arg(UPDATED_ARGUMENT)
+            .spawn()?;
     }
     Ok(())
 }

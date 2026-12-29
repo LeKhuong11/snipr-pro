@@ -3,10 +3,12 @@
 //! A release has a file `update.txt` next to the exe, made by `scripts/release.ps1`:
 //! the version, the SHA-256 of the exe, and a signature over those two lines. An
 //! exe that was not signed with the author's key is never offered or installed, not
-//! even when someone else gets hold of the GitHub account.
+//! even when someone else gets hold of the GitHub account. A second signature and
+//! what is new follow; versions before 1.3.0 ignore them.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::{fs, io, thread};
@@ -29,7 +31,20 @@ pub const RELEASES_URL: &str = "https://github.com/LeKhuong11/snipr-pro/releases
 #[derive(Clone, Debug, PartialEq)]
 pub struct Release {
     pub version: String,
+    /// What is new, one item each. Empty when unknown.
+    pub notes: Vec<String>,
     exe_hash: Vec<u8>,
+}
+
+#[cfg(test)]
+impl Release {
+    pub fn example(notes: &[&str]) -> Self {
+        Self {
+            version: "9.9.9".into(),
+            notes: notes.iter().map(|note| note.to_string()).collect(),
+            exe_hash: Vec::new(),
+        }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -37,9 +52,9 @@ pub enum State {
     #[default]
     UpToDate,
     Available(Release),
-    Installing,
+    Installing(Release),
     /// The new version runs from the next start on.
-    Installed,
+    Installed(Release),
     /// Can be tried again.
     Failed(Release),
 }
@@ -47,6 +62,10 @@ pub enum State {
 /// Network work happens on other threads; the app is told about every new state.
 pub struct Updater {
     state: Arc<Mutex<State>>,
+    /// The state changed and `take_change` was not called yet.
+    changed: Arc<AtomicBool>,
+    /// How much of the new version is downloaded, in percent.
+    pub progress: Arc<AtomicU32>,
     sender: UpdateSender,
     /// Makes the thread started by `watch` check without waiting any longer.
     wake: Option<Sender<()>>,
@@ -56,6 +75,8 @@ impl Updater {
     pub fn new(sender: UpdateSender) -> Self {
         Self {
             state: Arc::default(),
+            changed: Arc::default(),
+            progress: Arc::default(),
             sender,
             wake: None,
         }
@@ -67,7 +88,7 @@ impl Updater {
             // Left by the last update. May still be in use right after it.
             let _ = fs::remove_file(with_suffix(&exe, ".old"));
         }
-        let (state, sender) = (self.state.clone(), self.sender);
+        let (state, changed, sender) = (self.state.clone(), self.changed.clone(), self.sender);
         let (wake, woken) = mpsc::channel();
         self.wake = Some(wake);
         thread::spawn(move || {
@@ -76,8 +97,9 @@ impl Updater {
                     && let Ok(Some(release)) = check()
                 {
                     let mut state = lock(&state);
-                    if !matches!(*state, State::Installing | State::Installed) {
+                    if !matches!(*state, State::Installing(_) | State::Installed(_)) {
                         *state = State::Available(release);
+                        changed.store(true, Ordering::Release);
                         sender.send();
                     }
                 }
@@ -95,6 +117,12 @@ impl Updater {
         }
     }
 
+    /// Whether the state changed since the last call. The message about it is lost
+    /// while the app is busy with a capture, so this is asked after every event.
+    pub fn take_change(&self) -> bool {
+        self.changed.swap(false, Ordering::Acquire)
+    }
+
     pub fn state(&self) -> State {
         lock(&self.state).clone()
     }
@@ -108,14 +136,18 @@ impl Updater {
     }
 
     pub fn install(&self, release: Release) {
-        *lock(&self.state) = State::Installing;
-        let (state, sender) = (self.state.clone(), self.sender);
+        self.progress.store(0, Ordering::Relaxed);
+        *lock(&self.state) = State::Installing(release.clone());
+        self.changed.store(true, Ordering::Release);
+        let (state, changed, sender) = (self.state.clone(), self.changed.clone(), self.sender);
+        let progress = self.progress.clone();
         thread::spawn(move || {
-            let new = match download_and_install(&release) {
-                Ok(()) => State::Installed,
+            let new = match download_and_install(&release, &progress) {
+                Ok(()) => State::Installed(release),
                 Err(_) => State::Failed(release),
             };
             *lock(&state) = new;
+            changed.store(true, Ordering::Release);
             sender.send();
         });
     }
@@ -126,12 +158,14 @@ fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
 }
 
 fn check() -> Result<Option<Release>> {
-    let manifest = http::get(HOST, MANIFEST_PATH, MAX_MANIFEST)?;
+    let manifest = http::get(HOST, MANIFEST_PATH, MAX_MANIFEST, |_| {})?;
     Ok(newer_release(&String::from_utf8_lossy(&manifest), VERSION))
 }
 
-fn download_and_install(release: &Release) -> Result<()> {
-    let new = http::get(HOST, EXE_PATH, MAX_EXE)?;
+fn download_and_install(release: &Release, progress: &AtomicU32) -> Result<()> {
+    let new = http::get(HOST, EXE_PATH, MAX_EXE, |percent| {
+        progress.store(percent, Ordering::Relaxed);
+    })?;
     if crypto::sha256(&new)?[..] != release.exe_hash {
         return Err(io::Error::from(io::ErrorKind::InvalidData).into());
     }
@@ -150,8 +184,22 @@ fn newer_release(manifest: &str, current: &str) -> Option<Release> {
     }
     Some(Release {
         version: version.into(),
+        notes: genuine_notes(&signed, lines).unwrap_or_default(),
         exe_hash: from_hex(hash)?,
     })
+}
+
+/// The lines after the exe's signature: a signature over everything it should
+/// belong to, then the notes.
+fn genuine_notes<'a>(
+    signed: &str,
+    mut lines: impl Iterator<Item = &'a str>,
+) -> Option<Vec<String>> {
+    let signature = from_hex(lines.next()?)?;
+    let notes: Vec<String> = lines.map(Into::into).collect();
+    let signed = format!("{signed}\n{}", notes.join("\n"));
+    crypto::verify(PUBLIC_KEY, signed.as_bytes(), &signature).ok()?;
+    Some(notes)
 }
 
 fn parse_version(text: &str) -> Option<[u32; 3]> {
@@ -195,6 +243,21 @@ mod tests {
         let release = newer_release(GENUINE, "0.0.0").unwrap();
         assert_eq!(release.version, "0.0.1");
         assert_eq!(release.exe_hash, crypto::sha256(b"test").unwrap());
+        assert_eq!(release.notes, ["Thử nghiệm", "Dòng thứ hai"]);
+    }
+
+    #[test]
+    fn changed_notes_are_not_shown() {
+        let first_three = GENUINE.lines().take(3).collect::<Vec<_>>().join("\n");
+        for manifest in [
+            GENUINE.replace("Thử nghiệm", "Bấm vào trang này"),
+            format!("{GENUINE}Thêm một dòng\n"),
+            // Made by a release before 1.3.0.
+            first_three,
+        ] {
+            let release = newer_release(&manifest, "0.0.0").unwrap();
+            assert_eq!(release.notes, [""; 0], "{manifest}");
+        }
     }
 
     #[test]
@@ -206,8 +269,8 @@ mod tests {
     #[test]
     fn a_changed_manifest_is_rejected() {
         let lines: Vec<&str> = GENUINE.lines().collect();
-        let [version, hash, signature] = lines[..] else {
-            panic!("three lines expected");
+        let [version, hash, signature, ..] = lines[..] else {
+            panic!("at least three lines expected");
         };
         let other_hash = "0".repeat(64);
         let other_signature = "1".repeat(128);

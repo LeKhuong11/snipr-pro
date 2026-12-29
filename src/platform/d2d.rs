@@ -192,11 +192,16 @@ impl Graphics {
     }
 
     pub fn text(&self, text: &str, size: f32) -> Result<Text> {
-        layout(&self.dwrite, text, size)
+        layout(&self.dwrite, text, size, f32::MAX)
+    }
+
+    /// Text that continues on the next line instead of getting wider than `width`.
+    pub fn wrapped_text(&self, text: &str, size: f32, width: i32) -> Result<Text> {
+        layout(&self.dwrite, text, size, width as f32)
     }
 }
 
-fn layout(dwrite: &IDWriteFactory, text: &str, size: f32) -> Result<Text> {
+fn layout(dwrite: &IDWriteFactory, text: &str, size: f32, max_width: f32) -> Result<Text> {
     let utf16: Vec<u16> = text.encode_utf16().collect();
     // SAFETY: every pointer argument outlives its call.
     unsafe {
@@ -209,7 +214,7 @@ fn layout(dwrite: &IDWriteFactory, text: &str, size: f32) -> Result<Text> {
             size,
             w!(""),
         )?;
-        let layout = dwrite.CreateTextLayout(&utf16, &format, f32::MAX, f32::MAX)?;
+        let layout = dwrite.CreateTextLayout(&utf16, &format, max_width, f32::MAX)?;
         let mut metrics = DWRITE_TEXT_METRICS::default();
         layout.GetMetrics(&mut metrics)?;
         Ok(Text {
@@ -336,7 +341,7 @@ impl Canvas {
     }
 
     pub fn text(&self, text: &str, size: f32) -> Result<Text> {
-        layout(&self.dwrite, text, size)
+        layout(&self.dwrite, text, size, f32::MAX)
     }
 
     pub fn begin(&self) {

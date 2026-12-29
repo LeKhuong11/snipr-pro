@@ -36,6 +36,9 @@
         <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Snipr Pro" Target="[#AppExe]"
                   WorkingDirectory="INSTALLFOLDER" Icon="app.ico" />
         <RegistryValue Root="HKCU" Key="$(var.AppKey)" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
+        <!-- Lets the app correct the version in Windows Settings, see src/platform/installed.rs. -->
+        <RegistryValue Root="HKCU" Key="$(var.AppKey)" Name="Path" Type="string" Value="[#AppExe]" />
+        <RegistryValue Root="HKCU" Key="$(var.AppKey)" Name="ProductCode" Type="string" Value="[ProductCode]" />
         <!-- Left behind when the app updates itself. -->
         <RemoveFile Id="OldExe" Name="snipr-pro.exe.old" On="uninstall" />
         <RemoveFile Id="NewExe" Name="snipr-pro.exe.new" On="uninstall" />

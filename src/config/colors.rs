@@ -41,8 +41,9 @@ pub const DARK: Theme = Theme {
 
 pub const WHITE: Color = Color::new(0xFFFFFF, 1.0);
 
-/// The tray icon.
+/// The app's icon and the main button of a card.
 pub const BRAND: u32 = 0x2F6FED;
+pub const BRAND_HOVER: u32 = 0x245FD3;
 
 /// What the user can draw with.
 pub const COLORS: [u32; 7] = [

@@ -10,7 +10,7 @@ use crate::platform::d2d::Graphics;
 use crate::platform::desktop::Monitor;
 use crate::platform::tray::{MenuItem, Tray};
 use crate::platform::window::{self, Event, Kind, Window, WindowRef};
-use crate::platform::{Result, autostart, capture, clipboard, desktop, hotkey, process};
+use crate::platform::{Result, autostart, capture, clipboard, desktop, hotkey, installed, process};
 use crate::recent::Recent;
 use crate::selection::Outcome;
 use crate::settings;
@@ -21,6 +21,7 @@ use crate::ui::pin::Pin;
 use crate::ui::popup::{Next, Popup};
 use crate::ui::scroll_capture;
 use crate::ui::shared::{Request, Shared};
+use crate::ui::update_card::{Choice, Content, UpdateCard};
 use crate::update::{self, State, Updater};
 
 const MENU_CAPTURE: usize = 1;
@@ -36,9 +37,6 @@ const MENU_FIRST_RECENT: usize = 100;
 const RUNNING: &str = "Đang chạy nền. Bấm Win+Shift+S để chụp.";
 const PRINT_SCREEN_TAKEN: &str = "Phím PrtScn đang bị app khác dùng.";
 const QUIT_QUESTION: &str = "Có ảnh đã sửa nhưng chưa copy hoặc lưu. Vẫn thoát?";
-const UPDATING: &str = "Đang tải bản mới...";
-const UPDATED: &str = "Đã cập nhật. Thoát rồi mở lại app để dùng bản mới.";
-const UPDATE_FAILED: &str = "Không tự cập nhật được. Mở trang tải về?";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum End {
@@ -51,6 +49,7 @@ struct App {
     graphics: Rc<Graphics>,
     tray: Tray,
     popup: RefCell<Option<Popup>>,
+    update_card: RefCell<Option<UpdateCard>>,
     editors: RefCell<Vec<Editor>>,
     pins: RefCell<Vec<Pin>>,
     recent: RefCell<Recent>,
@@ -65,6 +64,7 @@ impl App {
             graphics,
             tray,
             popup: RefCell::default(),
+            update_card: RefCell::default(),
             editors: RefCell::default(),
             pins: RefCell::default(),
             recent: RefCell::default(),
@@ -75,8 +75,9 @@ impl App {
     }
 }
 
-/// Runs until the user quits from the tray.
-pub fn run() -> Result<End> {
+/// Runs until the user quits from the tray. `is_updated` on the first start of a
+/// version that was installed from within the app.
+pub fn run(is_updated: bool) -> Result<End> {
     let graphics = Rc::new(Graphics::new()?);
     let app: Rc<RefCell<Option<App>>> = Rc::default();
     let handler_app = app.clone();
@@ -94,12 +95,19 @@ pub fn run() -> Result<End> {
     // The app has no window, so without a message it looks like nothing started.
     if is_taken {
         tray.notify(&format!("{RUNNING} {PRINT_SCREEN_TAKEN}"));
-    } else {
+    } else if !is_updated {
         tray.notify(RUNNING);
     }
     let mut updater = Updater::new(window.handle().update_sender());
     updater.watch();
-    *app.borrow_mut() = Some(App::new(graphics, tray, shared, updater));
+    let new = App::new(graphics, tray, shared, updater);
+    if is_updated {
+        // Only the number shown in Windows Settings depends on it.
+        let _ = installed::show_version(update::VERSION);
+        new.show_card(window.handle(), &Content::Updated);
+        new.arrange_card();
+    }
+    *app.borrow_mut() = Some(new);
     window::pump_until(|| false);
     // Removes the tray icon while the window still exists.
     let app = app.borrow_mut().take();
@@ -110,6 +118,14 @@ impl App {
     /// Runs inside the window's handler, which stays borrowed for the whole
     /// capture. A second hotkey press meanwhile is therefore ignored.
     fn on(&self, window: WindowRef, event: Event) {
+        self.handle(window, event);
+        if self.updater.take_change() {
+            self.show_update_state(window);
+        }
+        self.arrange_card();
+    }
+
+    fn handle(&self, window: WindowRef, event: Event) {
         match event {
             Event::CaptureHotkey | Event::TrayClick => self.capture(window),
             Event::TrayMenu => self.show_menu(window),
@@ -117,9 +133,14 @@ impl App {
             Event::LaunchedAgain => self.tray.notify(RUNNING),
             // The installer asks this before it replaces or removes the exe.
             Event::Close => self.quit(),
-            Event::TrayMessageClick => self.offer_update(),
-            Event::UpdateChanged => self.show_update_state(),
             Event::PopupClosed(closed) => {
+                let card = self
+                    .update_card
+                    .borrow_mut()
+                    .take_if(|card| card.is(closed));
+                if let Some(card) = card {
+                    return self.after_card(card.choice());
+                }
                 let popup = self.popup.borrow_mut().take_if(|popup| popup.is(closed));
                 let Some(popup) = popup else { return };
                 match popup.next() {
@@ -162,7 +183,7 @@ impl App {
                     .change_settings(|s| s.check_updates = !s.check_updates);
                 self.updater.check_now();
             }
-            Ok(Some(MENU_UPDATE)) => self.offer_update(),
+            Ok(Some(MENU_UPDATE)) => self.show_update_state(window),
             Ok(Some(MENU_VERSION)) => process::open_url(update::RELEASES_URL),
             Ok(Some(MENU_QUIT)) => self.quit(),
             Ok(Some(id)) if id >= MENU_FIRST_RECENT => {
@@ -212,45 +233,73 @@ impl App {
             ),
             item("Thoát", MENU_QUIT, false),
         ];
-        if let Some(release) = self.updater.available() {
-            let text = format!("Cập nhật lên bản {}", release.version);
+        let update = match self.updater.state() {
+            State::Available(new) | State::Failed(new) => {
+                Some(format!("Cập nhật lên bản {}", new.version))
+            }
+            State::Installing(new) => Some(format!("Đang tải bản {}", new.version)),
+            State::Installed(new) => Some(format!("Mở lại để dùng bản {}", new.version)),
+            State::UpToDate => None,
+        };
+        if let Some(text) = update {
             items.splice(0..0, [item(&text, MENU_UPDATE, false), MenuItem::Separator]);
         }
         items
     }
 
-    /// Does nothing when there is no update, so a click on any message may call it.
-    fn offer_update(&self) {
-        let Some(release) = self.updater.available() else {
+    fn show_update_state(&self, window: WindowRef) {
+        let content = match self.updater.state() {
+            State::UpToDate => return,
+            State::Available(new) => Content::Available(new),
+            State::Installing(new) => Content::Downloading(new, self.updater.progress.clone()),
+            // The user may have started editing during the download.
+            State::Installed(new) if self.has_unexported_edits() => Content::RestartNeeded(new),
+            State::Installed(_) => return self.restart(),
+            State::Failed(_) => Content::Failed,
+        };
+        self.show_card(window, &content);
+    }
+
+    /// Replaces the card that is there. `arrange_card` makes it visible.
+    fn show_card(&self, window: WindowRef, content: &Content) {
+        let monitors = desktop::monitors();
+        // Windows puts the origin on the primary monitor, where the tray is.
+        let primary = monitors.iter().find(|m| m.area.contains(Point::default()));
+        let Some(monitor) = primary.or(monitors.first()) else {
             return;
         };
-        let question = format!(
-            "Cập nhật lên bản {}?\n\nApp sẽ tự mở lại. Ảnh ghim và ảnh gần đây sẽ mất.",
-            release.version
-        );
-        if process::ask_yes_no(&question) {
-            self.tray.notify(UPDATING);
-            self.updater.install(release);
+        match UpdateCard::new(self.graphics.clone(), window, content, monitor) {
+            Ok(card) => {
+                self.update_card.replace(Some(card));
+            }
+            Err(e) => self
+                .tray
+                .notify(&format!("Không hiện được cập nhật. {}", e.message())),
         }
     }
 
-    fn show_update_state(&self) {
-        match self.updater.state() {
-            State::Available(release) => self.tray.notify(&format!(
-                "Có bản mới {}. Bấm vào đây để cập nhật.",
-                release.version
-            )),
-            // The user may have started editing during the download.
-            State::Installed if self.has_unexported_edits() => self.tray.notify(UPDATED),
-            State::Installed => {
-                self.end.set(End::Restart);
-                window::quit();
-            }
-            State::Failed(_) if process::ask_yes_no(UPDATE_FAILED) => {
-                process::open_url(update::RELEASES_URL);
-            }
-            _ => {}
+    /// The popup after a capture uses the same corner and goes first.
+    fn arrange_card(&self) {
+        if let Some(card) = &*self.update_card.borrow() {
+            card.set_visible(self.popup.borrow().is_none());
         }
+    }
+
+    fn after_card(&self, choice: Choice) {
+        match choice {
+            Choice::Close => {}
+            Choice::Update => {
+                if let Some(release) = self.updater.available() {
+                    self.updater.install(release);
+                }
+            }
+            Choice::Restart => self.restart(),
+        }
+    }
+
+    fn restart(&self) {
+        self.end.set(End::Restart);
+        window::quit();
     }
 
     fn toggle_print_screen(&self, window: WindowRef) {
@@ -329,9 +378,17 @@ impl App {
 
     fn try_capture(&self, window: WindowRef) -> Result<()> {
         let previous = window::foreground();
-        if self.popup.take().is_some() {
+        let popup = self.popup.take();
+        let card = self.update_card.borrow();
+        if let Some(card) = &*card {
+            card.set_visible(false);
+        }
+        if popup.is_some() || card.is_some() {
+            // Destroying a popup only takes effect on the next screen update.
+            drop(popup);
             window::wait_for_screen_update();
         }
+        drop(card);
         let snapshot = Rc::new(take_snapshot()?);
         let outcome = Overlay::open(self.graphics.clone(), snapshot.clone())?.run()?;
         match outcome {

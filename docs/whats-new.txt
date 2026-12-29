@@ -1,0 +1,4 @@
+1.3.0
+Bộ cài MSI, có thể tự chạy khi mở máy
+Popup cập nhật mới, không cần mở trang web
+File app có logo và thông tin phiên bản

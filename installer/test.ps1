@@ -42,6 +42,19 @@ $app = Start-Process $exe -PassThru
 Start-Sleep 3
 Assert (-not $app.HasExited) 'the installed app runs'
 
+# As if an older version had been installed and then updated from within the app.
+$product = (Get-ItemProperty 'HKCU:\Software\Snipr Pro').ProductCode
+$entry = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$product"
+Assert (Test-Path $entry) 'Windows Settings lists the app'
+$installed = (Get-ItemProperty $entry).DisplayVersion
+Set-ItemProperty $entry DisplayVersion '0.0.1'
+$app.Kill()
+$app.WaitForExit()
+$app = Start-Process $exe '--updated' -PassThru
+Start-Sleep 3
+Assert (-not $app.HasExited) 'the updated app runs'
+Assert ((Get-ItemProperty $entry).DisplayVersion -ceq $installed) 'Windows Settings shows the version after an update'
+
 & "$PSScriptRoot\build.ps1" -Version '99.0.0' | Out-Null
 Invoke-Msi '/i', "`"$msi`""
 Assert ($app.WaitForExit(1000)) 'an upgrade closes the running app'

@@ -1,6 +1,6 @@
 # Builds the exe and signs update.txt, which installed copies check for updates.
-# Usage: raise the version in Cargo.toml, describe it in CHANGELOG.md with its date,
-# run this script, commit, then push a tag v<version>. GitHub builds the same exe
+# Usage: raise the version in Cargo.toml, describe it in CHANGELOG.md with its date
+# and, in Vietnamese for the app's update card, in docs\whats-new.txt. Then run this script, commit, then push a tag v<version>. GitHub builds the same exe
 # again and publishes the release only if it matches the one signed here.
 # GitHub builds with -BuildOnly, because the signing key never leaves the author's computer.
 param([switch]$NewKey, [switch]$BuildOnly)
@@ -11,13 +11,16 @@ $private = [Security.Cryptography.CngKeyBlobFormat]::EccPrivateBlob
 
 function ConvertTo-Hex([byte[]]$bytes) { -join ($bytes | ForEach-Object { $_.ToString('x2') }) }
 
-function New-Manifest([string]$version, [byte[]]$exe) {
+# The notes have a signature of their own, because older versions only know the first three lines.
+function New-Manifest([string]$version, [byte[]]$exe, [string]$notes) {
     $sha = [Security.Cryptography.SHA256]::Create()
     $signed = "$version`n$(ConvertTo-Hex $sha.ComputeHash($exe))"
     $key = [Security.Cryptography.CngKey]::Import([Convert]::FromBase64String([IO.File]::ReadAllText($keyFile)), $private)
-    $hash = $sha.ComputeHash([Text.Encoding]::ASCII.GetBytes($signed))
-    $signature = (New-Object Security.Cryptography.ECDsaCng $key).SignHash($hash)
-    "$signed`n$(ConvertTo-Hex $signature)`n"
+    $signatures = foreach ($text in $signed, "$signed`n$notes") {
+        $hash = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($text))
+        ConvertTo-Hex (New-Object Security.Cryptography.ECDsaCng $key).SignHash($hash)
+    }
+    "$signed`n$($signatures[0])`n$($signatures[1])`n$notes`n"
 }
 
 if ($NewKey) {
@@ -30,7 +33,7 @@ if ($NewKey) {
     New-Item -ItemType Directory -Force (Split-Path $keyFile) | Out-Null
     [IO.File]::WriteAllText($keyFile, [Convert]::ToBase64String($key.Export($private)))
     [IO.File]::WriteAllBytes("$root\src\update.pub", $key.Export([Security.Cryptography.CngKeyBlobFormat]::EccPublicBlob))
-    [IO.File]::WriteAllText("$root\src\update_test.txt", (New-Manifest '0.0.1' ([Text.Encoding]::ASCII.GetBytes('test'))))
+    [IO.File]::WriteAllText("$root\src\update_test.txt", (New-Manifest '0.0.1' ([Text.Encoding]::ASCII.GetBytes('test')) 'Test'))
     "Created $keyFile. Back it up: without it no update can be released."
     return
 }
@@ -38,6 +41,10 @@ if ($NewKey) {
 $version = [regex]::Match([IO.File]::ReadAllText("$root\Cargo.toml"), '(?m)^version = "(.+?)"').Groups[1].Value
 $changes = [regex]::Match([IO.File]::ReadAllText("$root\CHANGELOG.md"), "(?ms)^## $([regex]::Escape($version))\b.*?\n(.*?)(?=^## |\z)")
 if (-not $changes.Success) { throw "CHANGELOG.md has no section for $version." }
+$whatsNew = [IO.File]::ReadAllText("$root\docs\whats-new.txt").Trim() -split "`r?`n"
+if ($whatsNew[0] -cne $version) { throw "docs\whats-new.txt is about $($whatsNew[0]), not $version." }
+if ($whatsNew.Count -lt 2 -or $whatsNew.Count -gt 5) { throw 'docs\whats-new.txt needs the version and 1 to 4 lines.' }
+$notes = $whatsNew[1..($whatsNew.Count - 1)] -join "`n"
 $workflow = [IO.File]::ReadAllText("$root\.github\workflows\build.yml")
 $rust = [regex]::Match($workflow, 'RUSTUP_TOOLCHAIN: ([\d.]+)').Groups[1].Value
 if ("$(rustc --version)" -notlike "rustc $rust *") { throw "GitHub builds with Rust $rust; another version makes a different exe." }
@@ -64,6 +71,6 @@ if ($LASTEXITCODE -ne 0) { throw 'The build failed.' }
 $bytes = [IO.File]::ReadAllBytes($exe)
 if ([Text.Encoding]::ASCII.GetString($bytes).Contains($env:USERPROFILE)) { throw 'The exe contains your user folder.' }
 if ($BuildOnly) { return }
-[IO.File]::WriteAllText("$root\target\release\update.txt", (New-Manifest $version $bytes))
+[IO.File]::WriteAllText("$root\target\release\update.txt", (New-Manifest $version $bytes $notes))
 "Version $version is ready in target\release: commit it, then push the tag v$version."
 "Release notes:`n$($changes.Groups[1].Value.Trim())"

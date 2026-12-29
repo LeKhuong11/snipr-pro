@@ -3,14 +3,15 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
+use super::card;
 use super::scaled;
 use super::theme;
 use crate::config::behavior::{POPUP_SLIDE_FRAMES, POPUP_VISIBLE_MS};
-use crate::config::colors::{POPUP_SHADOW, THUMBNAIL_BACK, Theme};
+use crate::config::colors::{THUMBNAIL_BACK, Theme};
 use crate::config::layout::popup::*;
 use crate::geometry::{Point, Rect};
 use crate::image::Image;
-use crate::platform::d2d::{Canvas, Color, Frame, Graphics, Texture};
+use crate::platform::d2d::{Canvas, Frame, Graphics, Texture};
 use crate::platform::desktop::Monitor;
 use crate::platform::window::{self, Event, Kind, Window, WindowRef};
 use crate::platform::{Result, dragdrop, png, process};
@@ -127,10 +128,7 @@ impl Popup {
         monitor: &Monitor,
     ) -> Result<Self> {
         let layout = Layout::new(monitor.scale);
-        let area = layout.window.offset(
-            monitor.work_area.right - layout.window.right,
-            monitor.work_area.bottom - layout.window.bottom,
-        );
+        let area = card::corner(layout.window, monitor);
         let next = Rc::new(Cell::new(None));
         let mut state = State {
             graphics,
@@ -344,19 +342,8 @@ impl State {
     }
 
     fn draw(&self, canvas: &Canvas, texture: &Texture) -> Result<()> {
-        let Layout { scale, card, .. } = self.layout;
-        let px = |size| scaled(size, scale);
-        // Stacked faint layers look like one soft shadow.
-        for spread in 1..px(MARGIN) {
-            let layer = card.expand(spread).offset(0, px(2));
-            canvas.fill_rounded(
-                layer,
-                CARD_RADIUS * scale + spread as f32,
-                fade(spread, px(MARGIN)),
-            )?;
-        }
-        canvas.fill_rounded(card.expand(1), CARD_RADIUS * scale + 1.0, self.theme.border)?;
-        canvas.fill_rounded(card, CARD_RADIUS * scale, self.theme.surface)?;
+        let scale = self.layout.scale;
+        card::draw_back(canvas, self.layout.card, scale, self.theme)?;
 
         canvas.fill(self.layout.thumbnail, THUMBNAIL_BACK)?;
         canvas.draw_scaled(texture, self.image.bounds().fit_into(self.layout.thumbnail));
@@ -374,52 +361,19 @@ impl State {
 
         self.draw_button(canvas, Target::Save, self.layout.save, "Lưu")?;
         self.draw_button(canvas, Target::Pin, self.layout.pin, "Ghim")?;
-        self.draw_close(canvas)
+        let is_hovered = self.hovered == Some(Target::Close);
+        card::draw_close(canvas, self.layout.close, is_hovered, scale, self.theme)
     }
 
     fn draw_button(&self, canvas: &Canvas, target: Target, area: Rect, text: &str) -> Result<()> {
-        let scale = self.layout.scale;
-        let radius = BUTTON_RADIUS * scale;
-        let back = if self.hovered == Some(target) {
-            self.theme.hover
-        } else {
-            self.theme.surface
-        };
-        canvas.fill_rounded(area, radius, self.theme.border)?;
-        canvas.fill_rounded(area.expand(-1), radius - 1.0, back)?;
-        let text = canvas.text(text, SMALL_FONT * scale)?;
-        let at = Point {
-            x: (area.left + area.right - text.width) / 2,
-            y: (area.top + area.bottom - text.height) / 2,
-        };
-        canvas.draw_text(&text, at, self.theme.text)
-    }
-
-    fn draw_close(&self, canvas: &Canvas) -> Result<()> {
-        let (area, scale) = (self.layout.close, self.layout.scale);
-        if self.hovered == Some(Target::Close) {
-            canvas.fill_rounded(area, BUTTON_RADIUS * scale, self.theme.hover)?;
-        }
-        let Point { x, y } = area.center();
-        let r = scaled(CLOSE_CROSS, scale);
-        let at = |dx: i32, dy: i32| Point {
-            x: x + dx,
-            y: y + dy,
-        };
-        canvas.line(at(-r, -r), at(r, r), 1.5 * scale, self.theme.muted)?;
-        canvas.line(at(-r, r), at(r, -r), 1.5 * scale, self.theme.muted)
+        let look = (false, self.hovered == Some(target));
+        card::draw_button(canvas, area, text, look, self.layout.scale, self.theme)
     }
 }
 
 /// The card sits at the right screen edge, so pushing it there means "go away".
 fn is_swipe(dx: i32, dy: i32) -> bool {
     dx > dy.abs()
-}
-
-/// Shadow layers get fainter towards the outside.
-fn fade(spread: i32, reach: i32) -> Color {
-    let strength = 1.0 - spread as f32 / reach as f32;
-    Color::new(POPUP_SHADOW.rgb, POPUP_SHADOW.alpha * strength)
 }
 
 #[cfg(test)]

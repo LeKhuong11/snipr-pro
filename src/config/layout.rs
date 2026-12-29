@@ -20,6 +20,20 @@ pub mod popup {
     pub const SMALL_FONT: f32 = 12.0;
 }
 
+/// The card about a new version; the rest is as in `popup`.
+pub mod update_card {
+    pub const PADDING: i32 = 14;
+    pub const LOGO_SIZE: i32 = 32;
+    pub const LOGO_GAP: i32 = 10;
+    /// Distance of the cross from the corner of the card.
+    pub const CLOSE_INSET: i32 = 10;
+    pub const SECTION_GAP: i32 = 12;
+    pub const LINE_GAP: i32 = 3;
+    pub const BULLET_INDENT: i32 = 14;
+    pub const BUTTON_PADDING: i32 = 12;
+    pub const BAR_HEIGHT: i32 = 4;
+}
+
 pub mod editor {
     pub const MIN_HEIGHT: i32 = 320;
     /// Around the image when it is shown whole.

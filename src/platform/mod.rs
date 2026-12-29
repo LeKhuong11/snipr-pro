@@ -11,6 +11,7 @@ pub mod dialog;
 pub mod dragdrop;
 pub mod hotkey;
 pub mod http;
+pub mod installed;
 pub mod png;
 pub mod process;
 pub mod scroll_input;

@@ -116,10 +116,10 @@ App chụp màn hình cho Windows, viết bằng Rust, siêu nhẹ, đẹp, mở
 - **Lưu file luôn ghi mới hoàn toàn.** Lưu đè lên file cũ không được để sót dữ liệu cũ ở cuối file (lỗi kiểu "aCropalypse" của Snipping Tool năm 2023).
 - **Ảnh gốc copy tự động chưa được che, và có vào lịch sử `Win+V` [Bạn].** Copy bản đã che không xóa ảnh gốc khỏi lịch sử; cần thì xóa tay trong `Win+V`. Riêng đồng bộ clipboard lên cloud thì app chặn với ảnh gốc. **[Đề xuất]**
 - **File tạm:** kéo thả cần một file PNG tạm. App xóa file này khi thoát, và dọn file còn sót ở lần mở sau.
-- **Báo bản mới [Bạn]:** tùy chọn mặc định tắt. Khi người dùng bật từ menu khay, app kiểm tra GitHub Releases ở chế độ nền khi mở app và theo chu kỳ 24 giờ. Có bản mới thì app hiện thông báo ở khay. Bấm thông báo hoặc chọn mục cập nhật trong menu khay để xác nhận tải và cài đặt.
+- **Báo bản mới [Bạn]:** tùy chọn mặc định tắt. Khi người dùng bật từ menu khay, app kiểm tra GitHub Releases ở chế độ nền khi mở app và theo chu kỳ 24 giờ. Có bản mới thì app hiện popup ở góc phải với nội dung mới và nút **Cập nhật**, không dùng thông báo của Windows. **Để sau** thì lần kiểm tra tiếp theo nhắc lại; mục cập nhật vẫn nằm trong menu khay. Popup ẩn trong lúc chụp và khi popup ảnh vừa chụp đang hiện.
   - Chỉ nhận bản có chữ ký đúng khóa của tác giả và có số phiên bản cao hơn. Khóa bí mật nằm ngoài repo.
-  - Kiểm tra bị lỗi mạng thì bỏ qua, lần sau thử lại. Cập nhật không được thì hỏi có mở trang tải về không.
-  - Đang có ảnh sửa dở khi tải xong thì không tự mở lại, chỉ báo.
+  - Kiểm tra bị lỗi mạng thì bỏ qua, lần sau thử lại. Cập nhật không được thì popup có nút **Thử lại**, không mở trang web.
+  - Đang có ảnh sửa dở khi tải xong thì không tự mở lại, mà hiện nút **Mở lại ngay**.
 - **Phiên bản:** số nằm ở một chỗ là `Cargo.toml`, theo dạng `lớn.nhỏ.sửa lỗi`. Mỗi bản có một mục trong `CHANGELOG.md`; `scripts/release.ps1` không build nếu thiếu.
 - **Riêng tư:** không gửi ảnh hay dữ liệu của người dùng ra mạng. App chỉ kết nối tới GitHub để cập nhật. Hook bàn phím chỉ kiểm tra `Win+Shift+S`, không ghi lại phím nào.
 

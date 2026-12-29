@@ -15,15 +15,21 @@ $msi = "$Built\snipr-pro.msi"
 
 function Get-Sha256([string]$path) { (Get-FileHash $path -Algorithm SHA256).Hash.ToLower() }
 
-$version, $hash, $signature = [IO.File]::ReadAllText($manifest).Trim() -split "`n"
+$lines = [IO.File]::ReadAllText($manifest).Trim() -split "`n"
+$version, $hash = $lines[0..1]
 if ($Tag -cne "v$version") { throw "The tag is $Tag, but update.txt is for $version. Run scripts\release.ps1 and commit." }
 if ((Get-Sha256 $exe) -cne $hash) { throw 'GitHub built a different exe than the signed one. Run scripts\release.ps1 on the tagged code and commit.' }
 
 $key = [Security.Cryptography.CngKey]::Import([IO.File]::ReadAllBytes("$root\src\update.pub"),
     [Security.Cryptography.CngKeyBlobFormat]::EccPublicBlob)
-$signed = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::ASCII.GetBytes("$version`n$hash"))
-$bytes = [byte[]]@(for ($i = 0; $i -lt $signature.Length; $i += 2) { [Convert]::ToByte($signature.Substring($i, 2), 16) })
-if (-not (New-Object Security.Cryptography.ECDsaCng $key).VerifyHash($signed, $bytes)) { throw 'The signature in update.txt is wrong.' }
+function Test-Signature([string]$text, [string]$signature) {
+    $signed = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($text))
+    $bytes = [byte[]]@(for ($i = 0; $i -lt $signature.Length; $i += 2) { [Convert]::ToByte($signature.Substring($i, 2), 16) })
+    (New-Object Security.Cryptography.ECDsaCng $key).VerifyHash($signed, $bytes)
+}
+if (-not (Test-Signature "$version`n$hash" $lines[2])) { throw 'The signature in update.txt is wrong.' }
+$notes = $lines[4..($lines.Count - 1)] -join "`n"
+if ($lines.Count -lt 5 -or -not (Test-Signature "$version`n$hash`n$notes" $lines[3])) { throw 'The notes in update.txt are missing or their signature is wrong.' }
 
 $changes = [regex]::Match([IO.File]::ReadAllText("$root\CHANGELOG.md"),
     "(?ms)^## $([regex]::Escape($version)) - \d{4}-\d\d-\d\d\s*?\n(.*?)(?=^## |\z)")

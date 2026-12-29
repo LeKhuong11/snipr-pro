@@ -6,6 +6,8 @@ use std::time::Duration;
 pub const UPDATE_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
 pub const POPUP_VISIBLE_MS: u32 = 6000;
+/// Time between looks at how much of a new version is downloaded.
+pub const PROGRESS_REDRAW_MS: u32 = 100;
 pub const POPUP_SLIDE_FRAMES: i32 = 8;
 
 /// How many images the tray menu offers to reopen.

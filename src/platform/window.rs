@@ -14,7 +14,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
-use windows::Win32::UI::Shell::{HDROP, NIN_BALLOONUSERCLICK};
+use windows::Win32::UI::Shell::HDROP;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, PCWSTR, Result, w};
 
@@ -88,8 +88,6 @@ pub enum Event {
     WindowsChanged,
     TrayClick,
     TrayMenu,
-    /// The user clicked a message from the tray icon.
-    TrayMessageClick,
     /// The updater has a new state.
     UpdateChanged,
     /// Explorer restarted: tray icons must be added again.
@@ -633,7 +631,6 @@ fn to_event(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Even
         WM_TRAY => match lparam.0 as u32 {
             WM_LBUTTONUP => Some(Event::TrayClick),
             WM_RBUTTONUP => Some(Event::TrayMenu),
-            NIN_BALLOONUSERCLICK => Some(Event::TrayMessageClick),
             _ => None,
         },
         m if m == taskbar_created_message() => Some(Event::TaskbarCreated),
