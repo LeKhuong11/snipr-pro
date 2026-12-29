@@ -2,7 +2,7 @@
 
 Versions are `major.minor.patch`: patch for fixes, minor for new features, major for changes that break something people rely on.
 
-## 1.3.0 - unreleased
+## 1.3.0 - 2026-12-29
 
 - Add an installer: choose whether to start with Windows, and remove the app from Windows Settings.
 - Show what is new in a card in the corner, and update from there without opening a web page.
