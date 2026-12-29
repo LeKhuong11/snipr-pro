@@ -4,6 +4,7 @@
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi" xmlns:util="http://schemas.microsoft.com/wix/UtilExtension">
   <?define RunKey = "Software\Microsoft\Windows\CurrentVersion\Run" ?>
   <?define AppKey = "Software\Snipr Pro" ?>
+  <?define UninstallKey = "Software\Microsoft\Windows\CurrentVersion\Uninstall\Snipr Pro" ?>
 
   <!-- UpgradeCode ties all versions together and must never change. -->
   <Product Id="*" Name="Snipr Pro" Language="1033" Version="$(var.Version)" Manufacturer="LeKhuong11"
@@ -14,9 +15,9 @@
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
     <Icon Id="app.ico" SourceFile="assets\icon.ico" />
-    <Property Id="ARPPRODUCTICON" Value="app.ico" />
-    <Property Id="ARPURLINFOABOUT" Value="https://github.com/LeKhuong11/snipr-pro" />
-    <Property Id="ARPNOMODIFY" Value="1" />
+    <!-- Windows Installer lists the app where only administrators can write, so the version
+         would be wrong after the app updates itself. The entry below replaces that one. -->
+    <Property Id="ARPSYSTEMCOMPONENT" Value="1" />
     <!-- The app has no visible window, so Windows would not offer to close it. -->
     <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable" />
     <util:CloseApplication Id="CloseApp" Target="snipr-pro.exe" CloseMessage="yes" RebootPrompt="no" Timeout="10" />
@@ -36,9 +37,18 @@
         <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="Snipr Pro" Target="[#AppExe]"
                   WorkingDirectory="INSTALLFOLDER" Icon="app.ico" />
         <RegistryValue Root="HKCU" Key="$(var.AppKey)" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
-        <!-- Lets the app correct the version in Windows Settings, see src/platform/installed.rs. -->
-        <RegistryValue Root="HKCU" Key="$(var.AppKey)" Name="Path" Type="string" Value="[#AppExe]" />
-        <RegistryValue Root="HKCU" Key="$(var.AppKey)" Name="ProductCode" Type="string" Value="[ProductCode]" />
+        <!-- The entry in Windows Settings. The app corrects its version, see src/platform/installed.rs. -->
+        <RegistryKey Root="HKCU" Key="$(var.UninstallKey)">
+          <RegistryValue Name="DisplayName" Type="string" Value="[ProductName]" />
+          <RegistryValue Name="DisplayVersion" Type="string" Value="[ProductVersion]" />
+          <RegistryValue Name="DisplayIcon" Type="string" Value="[#AppExe]" />
+          <RegistryValue Name="Publisher" Type="string" Value="[Manufacturer]" />
+          <RegistryValue Name="URLInfoAbout" Type="string" Value="https://github.com/LeKhuong11/snipr-pro" />
+          <RegistryValue Name="UninstallString" Type="string" Value="MsiExec.exe /X[ProductCode]" />
+          <RegistryValue Name="QuietUninstallString" Type="string" Value="MsiExec.exe /X[ProductCode] /qn" />
+          <RegistryValue Name="NoModify" Type="integer" Value="1" />
+          <RegistryValue Name="NoRepair" Type="integer" Value="1" />
+        </RegistryKey>
         <!-- Left behind when the app updates itself. -->
         <RemoveFile Id="OldExe" Name="snipr-pro.exe.old" On="uninstall" />
         <RemoveFile Id="NewExe" Name="snipr-pro.exe.new" On="uninstall" />
