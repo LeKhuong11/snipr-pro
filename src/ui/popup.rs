@@ -6,7 +6,7 @@ use std::rc::Rc;
 use super::card;
 use super::scaled;
 use super::theme;
-use crate::config::behavior::{POPUP_SLIDE_FRAMES, POPUP_VISIBLE_MS};
+use crate::config::behavior::{POPUP_LEAVE_FRAMES, POPUP_SLIDE_FRAMES, POPUP_VISIBLE_MS};
 use crate::config::colors::{THUMBNAIL_BACK, Theme};
 use crate::config::layout::popup::*;
 use crate::geometry::{Point, Rect};
@@ -209,7 +209,7 @@ impl State {
                     }
                 }
             }
-            Event::Timer => self.close(window),
+            Event::Timer => self.leave(window, POPUP_LEAVE_FRAMES),
             _ => {}
         }
     }
@@ -246,19 +246,24 @@ impl State {
     fn end_swipe(&mut self, window: WindowRef) {
         self.swipe_from = None;
         if self.slide >= scaled(DISMISS_DISTANCE, self.layout.scale) {
-            self.slide_to(window, self.layout.window.right);
-            self.close(window);
+            self.leave(window, POPUP_SLIDE_FRAMES);
         } else {
-            self.slide_to(window, 0);
+            self.slide_to(window, 0, POPUP_SLIDE_FRAMES);
             self.wait_again(window);
         }
     }
 
+    /// Slides off the right screen edge.
+    fn leave(&mut self, window: WindowRef, frames: i32) {
+        self.slide_to(window, self.layout.window.right, frames);
+        self.close(window);
+    }
+
     /// Paints directly, because paint messages are not delivered inside a handler.
-    fn slide_to(&mut self, window: WindowRef, end: i32) {
+    fn slide_to(&mut self, window: WindowRef, end: i32, frames: i32) {
         let start = self.slide;
-        for frame in 1..=POPUP_SLIDE_FRAMES {
-            self.slide = start + (end - start) * frame / POPUP_SLIDE_FRAMES;
+        for frame in 1..=frames {
+            self.slide = start + (end - start) * frame / frames;
             if !matches!(self.paint(window), Ok(Frame::Shown)) {
                 self.view = None;
             }

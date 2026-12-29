@@ -8,7 +8,10 @@ pub const UPDATE_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 pub const POPUP_VISIBLE_MS: u32 = 6000;
 /// Time between looks at how much of a new version is downloaded.
 pub const PROGRESS_REDRAW_MS: u32 = 100;
+/// Frames to finish a swipe.
 pub const POPUP_SLIDE_FRAMES: i32 = 8;
+/// Frames to leave when the time is up. Slower, as no hand set the card in motion.
+pub const POPUP_LEAVE_FRAMES: i32 = 15;
 
 /// How many images the tray menu offers to reopen.
 pub const RECENT_LIMIT: usize = 5;

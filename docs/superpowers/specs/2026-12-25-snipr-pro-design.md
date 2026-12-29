@@ -52,7 +52,7 @@ App chụp màn hình cho Windows, viết bằng Rust, siêu nhẹ, đẹp, mở
 - Bấm vào ảnh để sửa. Kéo ảnh thả vào chat, email hoặc thư mục. **[Bạn]**
 - Có nút Lưu **[Bạn]** và Ghim **[Đề xuất]**. Không có nút Copy, vì ảnh đã nằm sẵn trong clipboard. **[Bạn]** Cần copy lại thì mở ảnh rồi nhấn `Ctrl+C`.
 - Nằm ở góc dưới bên phải màn hình vừa chụp, phía trên taskbar. **[Đề xuất]**
-- Tự biến mất sau 6 giây; rê chuột vào thì dừng đếm. **[Đề xuất]**
+- Sau 6 giây tự trượt sang phải rồi biến mất **[Bạn]**; rê chuột vào thì dừng đếm. **[Đề xuất]**
 - Vuốt (giữ chuột kéo) sang phải để bỏ popup; vuốt chưa đủ xa thì popup trượt về chỗ cũ. Kéo các hướng khác là kéo ảnh ra ngoài. **[Bạn]**
 - Màu sáng/tối theo chế độ hệ thống của Windows (màu taskbar), không theo chế độ app. **[Bạn]**
 - Không cướp focus, để người dùng dán ngay vào app đang mở.

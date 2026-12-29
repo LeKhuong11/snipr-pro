@@ -7,6 +7,7 @@ Versions are `major.minor.patch`: patch for fixes, minor for new features, major
 - Add an installer: choose whether to start with Windows, and remove the app from Windows Settings.
 - Show what is new in a card in the corner, and update from there without opening a web page.
 - Show the app icon, name and version on the exe file.
+- Slide the preview off the screen when its time is up.
 
 ## 1.2.0 - 2026-12-28
 
