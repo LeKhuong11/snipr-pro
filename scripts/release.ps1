@@ -72,5 +72,5 @@ $bytes = [IO.File]::ReadAllBytes($exe)
 if ([Text.Encoding]::ASCII.GetString($bytes).Contains($env:USERPROFILE)) { throw 'The exe contains your user folder.' }
 if ($BuildOnly) { return }
 [IO.File]::WriteAllText("$root\target\release\update.txt", (New-Manifest $version $bytes $notes))
-"Version $version is ready in target\release: commit it, then push the tag v$version."
+"Version $version is ready: commit target\release\update.txt, then push the tag v$version."
 "Release notes:`n$($changes.Groups[1].Value.Trim())"

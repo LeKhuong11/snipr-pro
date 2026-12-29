@@ -1,6 +1,5 @@
-# The built app is shipped with the repo; everything else in target is not.
+# Signed on the author's computer. GitHub builds the exe itself and compares it with this.
 /target/*
 !/target/release/
 /target/release/*
-!/target/release/snipr-pro.exe
 !/target/release/update.txt
