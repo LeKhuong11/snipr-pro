@@ -7,6 +7,9 @@ mod document;
 mod export;
 mod geometry;
 mod image;
+// Nothing in the app reads text yet.
+#[allow(dead_code)]
+mod ocr;
 mod platform;
 mod recent;
 mod redact;
