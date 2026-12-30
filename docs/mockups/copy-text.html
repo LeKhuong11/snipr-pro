@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Snipr Pro · Lấy chữ từ ảnh</title>
+<style>
+  :root { --page:#f4f5f7; --surface:#fff; --surface2:#eceef1; --border:#d9dce1; --text:#1b1f24; --muted:#6a717c;
+    --accent:#2f6fed; --soft:#e3ecff; --warn:#805c00; --shadow:0 8px 28px rgba(15,23,42,.18); }
+  :root[data-theme="dark"] { --page:#16181c; --surface:#24272d; --surface2:#1b1d21; --border:#3a3e46; --text:#eceef1;
+    --muted:#9aa1ac; --accent:#5b8ff5; --soft:#2a3a5c; --warn:#ffd166; --shadow:0 8px 28px rgba(0,0,0,.55); }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; background:var(--page); color:var(--text); font:14px/1.5 "Segoe UI",system-ui,sans-serif; }
+  .wrap { max-width:1040px; margin:0 auto; padding:24px 20px 60px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .note { color:var(--muted); margin:0 0 12px; }
+  .bar { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 12px; align-items:center; }
+  button { font:inherit; cursor:pointer; }
+  .btn { display:inline-flex; align-items:center; justify-content:center; border:1px solid var(--border); background:var(--surface);
+    color:var(--text); font-size:12px; padding:4px 11px; border-radius:5px; white-space:nowrap; }
+  .btn:hover { border-color:var(--accent); }
+  .btn.on { background:var(--soft); border-color:var(--accent); color:var(--accent); font-weight:600; }
+  .btn.primary { background:#2f6fed; border-color:#2f6fed; color:#fff; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+
+  /* Màn hình giả */
+  .screen { position:relative; height:600px; overflow:hidden; border-radius:8px; border:1px solid var(--border); background:#f3f4f6;
+    color:#111827; font-size:13px; user-select:none; }
+  .app-top { height:36px; background:#1f2937; color:#fff; padding:8px 16px; font-weight:600; }
+  .app-main { padding:14px 24px; width:940px; }
+  .app-main h2 { font-size:17px; margin:0 0 10px; }
+  .row { display:grid; grid-template-columns:100px 170px 150px 150px 1fr; height:33px; align-items:center; background:#fff; padding:0 14px;
+    border-top:1px solid #eef0f3; }
+  .row.head { color:#6b7280; font-weight:600; }
+  .memo { background:#fff; margin-top:12px; padding:10px 14px; line-height:1.9; }
+  .memo span { display:table; }
+  .err { color:#c62828; font-weight:600; }
+  .taskbar { position:absolute; inset:auto 0 0; height:28px; background:#1c2230; color:#cfd5df; font-size:11px; padding:6px 14px; text-align:right; }
+  .overlay { position:absolute; inset:0; cursor:crosshair; touch-action:none; }
+  .overlay.idle { background:#0007; }
+  .sel { position:absolute; box-shadow:0 0 0 2000px #0007; outline:2px solid #5b8ff5; pointer-events:none; }
+  .modes { position:absolute; z-index:2; top:12px; left:50%; transform:translateX(-50%); display:flex; gap:5px; padding:5px;
+    border:1px solid #64748b; border-radius:11px; background:#111827ed; }
+  .modes .btn { min-height:32px; background:transparent; border-color:transparent; color:#fff; font-weight:400; }
+  .modes .btn:hover { background:#354153; }
+  .modes .btn.on { background:#254575; border-color:#5b8ff5; }
+  .hint { position:absolute; bottom:46px; left:50%; transform:translateX(-50%); background:#111827e0; color:#fff; padding:6px 14px;
+    border-radius:6px; font-size:12px; pointer-events:none; white-space:nowrap; }
+
+  /* Popup ở góc */
+  .popup { position:absolute; right:12px; bottom:40px; width:372px; background:var(--surface); color:var(--text); border:1px solid var(--border);
+    border-radius:10px; padding:10px; box-shadow:var(--shadow); font-size:12px; user-select:none; }
+  .popup .line { display:flex; gap:12px; }
+  .popup .info { flex:1; min-width:0; display:flex; flex-direction:column; }
+  .popup b { font-size:14px; font-weight:600; }
+  .popup small { color:var(--muted); font-size:12px; }
+  .popup .acts { display:flex; gap:6px; margin-top:auto; padding-top:8px; }
+  .popup .acts .btn { flex:1; padding:4px 6px; }
+  .x { position:absolute; top:6px; right:6px; width:26px; height:26px; border:0; background:none; color:var(--muted); border-radius:5px; }
+  .x:hover { background:var(--surface2); }
+  .thumb { width:128px; height:78px; flex:none; border:0; padding:0; background:#8882; overflow:hidden; position:relative; }
+  .excerpt { background:var(--surface2); border-radius:6px; padding:6px 9px; margin:6px 0 0; white-space:pre; max-height:64px; overflow:hidden;
+    font-size:12px; line-height:1.45; width:100%; border:0; text-align:left; color:var(--text); }
+  .warnline { color:var(--warn); margin-top:6px; }
+  .progress { height:6px; border-radius:3px; background:var(--surface2); overflow:hidden; margin-top:12px; }
+  .progress i { display:block; height:100%; width:0; background:var(--accent); }
+  .lang { display:flex; align-items:center; gap:8px; padding:4px 0; font-size:13px; }
+  .lang span { margin-left:auto; color:var(--muted); }
+
+  /* Cửa sổ sửa ảnh */
+  .editor { position:absolute; inset:14px 20px 40px; background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:8px;
+    box-shadow:var(--shadow); display:flex; flex-direction:column; overflow:hidden; font-size:12px; }
+  .title { padding:7px 12px; position:relative; }
+  .tools { display:flex; gap:6px; padding:6px 10px; border-block:1px solid var(--border); align-items:center; }
+  .tools small { color:var(--muted); margin-left:6px; }
+  .body { flex:1; display:flex; min-height:0; }
+  .canvas { flex:1; min-width:0; background:var(--surface2); display:grid; place-items:center; overflow:hidden; }
+  .shot { position:relative; overflow:hidden; background:#fff; color:#111827; font-size:13px; cursor:crosshair; touch-action:none; user-select:none; flex:none; }
+  .copy { position:absolute; pointer-events:none; }
+  .mask { position:absolute; background:repeating-conic-gradient(#c5cad3 0 25%,#e4e7ec 0 50%) 0 0/20px 20px; }
+  .area { position:absolute; outline:2px solid var(--accent); background:#2f6fed1c; pointer-events:none; }
+  .hit { position:absolute; background:#2f6fed2b; border-radius:3px; pointer-events:none; }
+  .panel small { color:var(--muted); }
+  .panel .langs { display:flex; gap:6px; align-items:center; justify-content:space-between; }
+  .panel { width:290px; flex:none; border-left:1px solid var(--border); padding:10px 12px; display:flex; flex-direction:column; gap:8px; }
+  .panel textarea { flex:1; resize:none; font:13px/1.5 "Segoe UI",sans-serif; background:var(--surface); color:var(--text); border:1px solid var(--border);
+    border-radius:6px; padding:8px; min-height:0; }
+  .panel .acts { display:flex; gap:6px; align-items:center; }
+  .panel .warnline { margin:0; }
+  .foot { display:flex; gap:6px; align-items:center; padding:7px 12px; border-top:1px solid var(--border); color:var(--muted); }
+  .foot .btn:first-of-type { margin-left:auto; }
+
+  .paste { margin-top:16px; }
+  .paste textarea { width:100%; height:110px; font:13px/1.5 "Segoe UI",sans-serif; padding:10px; border-radius:8px; border:1px solid var(--border);
+    background:var(--surface); color:var(--text); resize:vertical; }
+  .paste label { font-weight:600; }
+  ol { padding-left:20px; margin:0 0 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Lấy chữ từ ảnh</h1>
+  <p class="note">Bản xem trước để duyệt cách dùng. Chữ được lấy từ trang mẫu, không phải đọc ảnh thật. Dữ liệu là dữ liệu bịa.</p>
+  <ol>
+    <li><b>Khi chụp:</b> chọn <b>Lấy chữ</b> rồi kéo vùng. Chữ được copy luôn.</li>
+    <li><b>Chụp thường:</b> chọn <b>Chụp</b>, kéo vùng, rồi bấm <b>Lấy chữ</b> trên popup.</li>
+    <li><b>Trong cửa sổ sửa ảnh:</b> bấm vào ảnh nhỏ trên popup, rồi bấm <b>Lấy chữ</b> ở thanh công cụ. Kéo một vùng để chỉ lấy chữ ở đó.</li>
+  </ol>
+  <div class="bar">
+    <button class="btn primary" id="start">Chụp lại (Win+Shift+S)</button>
+    <button class="btn" id="forget">Xem lại lần dùng đầu tiên</button>
+    <button class="btn" id="offline" aria-pressed="false">Giả lập mất mạng</button>
+    <button class="btn" id="theme">Đổi nền sáng/tối</button>
+  </div>
+
+  <div class="screen" id="screen">
+    <div id="page">
+      <div class="app-top"><span data-t>Cửa hàng mẫu</span></div>
+      <div class="app-main">
+        <h2><span data-t>Đơn hàng hôm nay</span></h2>
+        <div id="rows"></div>
+        <div class="memo">
+          <span data-t>Ghi chú: gọi lại cho khách trước 17 giờ.</span>
+          <span data-t>Note: refund order 1002 if the payment fails again.</span>
+          <span data-t data-ja="ERBS 1002 DXIAVIF—ERERLTL ESN, Bat 12,490M">注文番号 1002 の支払いエラーを確認してください。合計 12,490円</span>
+        </div>
+      </div>
+    </div>
+    <div class="taskbar">09:41</div>
+    <div id="overlay" class="overlay idle"><div class="sel" id="sel" hidden></div><div class="hint" id="hint"></div></div>
+    <div class="modes" id="modes" role="group" aria-label="Chế độ chụp">
+      <button class="btn" data-mode="shot">Chụp</button><button class="btn" data-mode="scroll">Chụp cuộn</button>
+      <button class="btn" data-mode="text">Lấy chữ</button><button class="btn" data-mode="color">Lấy màu</button><button class="btn" data-mode="close" aria-label="Hủy">✕</button>
+    </div>
+    <div class="editor" id="editor" hidden>
+      <div class="title">Snipr Pro<button class="x" id="closeEditor" aria-label="Đóng">✕</button></div>
+      <div class="tools"><button class="btn" id="maskTool">Che</button><button class="btn" id="textTool">Lấy chữ</button><small id="toolHint"></small></div>
+      <div class="body"><div class="canvas"><div class="shot" id="shot"></div></div>
+        <div class="panel" id="panel" hidden>
+          <b id="panelTitle"></b><div class="langs"><small id="panelLangs"></small><button class="btn" id="panelAdd">Thêm ngôn ngữ</button></div><textarea id="panelText" aria-label="Chữ lấy được"></textarea>
+          <div class="warnline" id="panelWarn" hidden>Có số trong chữ Nhật, nên kiểm tra lại.</div>
+          <small id="panelOdd">Chữ ra lạ? Có thể ảnh có ngôn ngữ chưa tải.</small>
+          <div class="acts"><button class="btn primary" id="panelCopy">Copy chữ</button><button class="btn" id="panelAll">Cả ảnh</button></div>
+        </div></div>
+      <div class="foot"><span id="size"></span><button class="btn">Khung</button><button class="btn">Ghim</button><button class="btn">Lưu</button></div>
+    </div>
+    <div class="popup" id="popup" role="status" hidden></div>
+  </div>
+
+  <div class="paste"><label for="clip">Clipboard đang có</label><textarea id="clip" readonly>(trống)</textarea></div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const ROWS = [['Mã đơn','Khách hàng','Điện thoại','Tổng tiền','Trạng thái'],['#1001','Khách hàng 1','0900 000 001','2.490.000 đ','Hoàn tất'],
+  ['#1002','Khách hàng 2','0900 000 002','18.900.000 đ','Lỗi thanh toán'],['#1003','Khách hàng 3','0900 000 003','990.000 đ','Đang giao'],
+  ['#1004','Khách hàng 4','0900 000 004','7.250.000 đ','Hoàn tất']];
+$('rows').innerHTML = ROWS.map((r, i) => `<div class="row${i ? '' : ' head'}">${r.map(c => `<div><span data-t class="${c.startsWith('Lỗi') ? 'err' : ''}">${c}</span></div>`).join('')}</div>`).join('');
+
+const PACKS = { vi: ['Tiếng Việt', 0.4], en: ['English', 1.9], ja: ['日本語', 1.5] }, ENGINE_MB = 2.6;
+let installed = new Set(), mode = 'text', region = null, masks = [], tool = null, offline = false, timer = 0;
+const mb = n => n.toFixed(1).replace('.', ',') + ' MB';
+
+/* Các dòng chữ trong vùng, kèm vị trí. Bỏ phần đã che. */
+function linesIn(area, hidden = []) {
+  const base = $('screen').getBoundingClientRect(), lines = new Map();
+  for (const el of $('page').querySelectorAll('[data-t]')) {
+    const r = el.getBoundingClientRect(), x = r.left - base.left, y = r.top - base.top, cx = x + r.width / 2, cy = y + r.height / 2;
+    const inside = a => cx >= a.x && cx <= a.x + a.w && cy >= a.y && cy <= a.y + a.h;
+    if (!inside(area) || hidden.some(inside)) continue;
+    const key = Math.round(cy / 6);
+    const text = el.dataset.ja && !installed.has('ja') ? el.dataset.ja : el.textContent;
+    lines.set(key, [...(lines.get(key) || []), { text, x, y, w: r.width, h: r.height }]);
+  }
+  return [...lines.entries()].sort((a, b) => a[0] - b[0]).map(l => l[1]);
+}
+const textIn = (area, hidden) => linesIn(area, hidden).map(l => l.map(c => c.text).join('\t')).join('\n');
+const names = () => Object.keys(PACKS).filter(k => installed.has(k)).map(k => PACKS[k][0]).join(', ');
+const doubtful = t => /[\u3040-\u30ff\u4e00-\u9fff]/.test(t) && /\d/.test(t);
+const esc = t => t.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+
+/* Ảnh chụp là bản sao của trang mẫu, dời tới đúng vùng. */
+function picture(into, scale) {
+  const page = $('page').cloneNode(true); page.removeAttribute('id'); page.querySelectorAll('[id]').forEach(e => e.removeAttribute('id'));
+  const box = document.createElement('div'); box.className = 'copy';
+  box.style.cssText = `width:${$('screen').clientWidth}px;transform-origin:0 0;transform:scale(${scale}) translate(${-region.x}px,${-region.y}px);left:0;top:0`;
+  box.append(page); into.append(box);
+}
+function show(html, stay) {
+  clearTimeout(timer); $('popup').hidden = false; $('popup').innerHTML = html + '<button class="x" aria-label="Đóng">✕</button>';
+  $('popup').querySelector('.x').onclick = () => { $('popup').hidden = true; };
+  if (!stay) timer = setTimeout(() => { $('popup').hidden = true; }, 12000);
+}
+const on = (sel, f) => { const e = $('popup').querySelector(sel); if (e) e.onclick = f; };
+
+function setup(then) {
+  show(`<b>${installed.size ? 'Thêm ngôn ngữ' : 'Tải bộ đọc chữ'}</b><br><small>Chỉ tải một lần. Ảnh được đọc ngay trên máy, không gửi đi đâu.</small>
+    <div style="margin-top:6px">${Object.entries(PACKS).filter(([k]) => !installed.has(k)).map(([k, [n, s]]) => `<label class="lang"><input type="checkbox" value="${k}" ${k === 'ja' && !installed.size ? '' : 'checked'}>${n}<span>${mb(s)}</span></label>`).join('')}</div>
+    <div class="acts"><button class="btn" id="later">Để sau</button><button class="btn primary" id="get"></button></div>`, true);
+  const boxes = [...$('popup').querySelectorAll('input')], chosen = () => boxes.filter(b => b.checked).map(b => b.value);
+  const total = () => { const c = chosen(); $('get').textContent = `Tải ${mb((installed.size ? 0 : ENGINE_MB) + c.reduce((a, k) => a + PACKS[k][1], 0))}`; $('get').disabled = !c.length; };
+  boxes.forEach(b => b.onchange = total); total();
+  on('#later', () => { $('popup').hidden = true; });
+  on('#get', () => download(chosen(), then));
+}
+function download(langs, then) {
+  show('<b>Đang tải bộ đọc chữ</b><br><small id="pct">0%</small><div class="progress"><i></i></div>', true);
+  let p = 0; const step = () => {
+    if ($('popup').hidden || !$('pct')) return;
+    if (offline && p >= 40) return show('<b>Chưa tải được bộ đọc chữ</b><br><small>Kiểm tra mạng rồi thử lại. Ảnh vừa chụp vẫn còn.</small><div class="acts"><button class="btn primary" id="retry">Thử lại</button></div>', true), on('#retry', () => download(langs, then));
+    p += 5; $('pct').textContent = `${p}%`; $('popup').querySelector('i').style.width = `${p}%`;
+    if (p < 100) return setTimeout(step, 60);
+    langs.forEach(l => installed.add(l)); $('popup').hidden = true; then();
+  }; step();
+}
+const ready = then => installed.size ? then() : setup(then);
+
+function copyText(text) {
+  if (!text) return show('<b>Không tìm thấy chữ</b><br><small>Clipboard được giữ nguyên. Thử chọn vùng rộng hơn.</small>');
+  $('clip').value = text;
+  show(`<b>Đã copy chữ</b> <small>· ${names()}</small>
+    <button class="excerpt" title="Xem và sửa">${esc(text.split('\n').slice(0, 3).join('\n').replace(/\t/g, '   '))}</button>${doubtful(text) ? '<div class="warnline">Có số trong chữ Nhật, nên kiểm tra lại.</div>' : ''}
+    <div class="acts"><button class="btn" id="fix">Xem và sửa</button>${installed.size < 3 ? '<button class="btn" id="langs">Thêm ngôn ngữ</button>' : ''}</div>`);
+  const open = () => { openEditor(); scan(); };
+  on('.excerpt', open); on('#fix', open);
+  on('#langs', () => setup(() => copyText(textIn(region, masks))));
+}
+function captured() {
+  masks = [];
+  if (mode === 'text') return ready(() => copyText(textIn(region)));
+  $('clip').value = `(ảnh ${Math.round(region.w)} × ${Math.round(region.h)})`;
+  show(`<div class="line"><button class="thumb" aria-label="Sửa ảnh"></button><div class="info"><b>Đã copy</b><small>${Math.round(region.w)} × ${Math.round(region.h)}</small>
+    <div class="acts"><button class="btn">Lưu</button><button class="btn">Ghim</button><button class="btn" id="read">Lấy chữ</button></div></div></div>`);
+  picture($('popup').querySelector('.thumb'), Math.min(128 / region.w, 78 / region.h));
+  on('.thumb', openEditor); on('#read', () => ready(() => copyText(textIn(region))));
+}
+
+/* Chọn vùng */
+const HINTS = { shot: 'Kéo để chọn vùng cần chụp', text: 'Kéo để chọn vùng có chữ', scroll: 'Bản xem trước này không có chụp cuộn', color: 'Bản xem trước này không có lấy màu' };
+function setMode(m) { mode = m; $('hint').textContent = HINTS[m]; document.querySelectorAll('#modes .btn').forEach(b => { b.classList.toggle('on', b.dataset.mode === m); }); }
+function start() { clearTimeout(timer); $('popup').hidden = $('editor').hidden = $('sel').hidden = true; $('overlay').hidden = $('modes').hidden = false; $('overlay').className = 'overlay idle'; }
+function stop() { $('overlay').hidden = $('modes').hidden = true; }
+$('modes').onclick = e => { const m = e.target.dataset.mode; if (m === 'close') stop(); else if (m) setMode(m); };
+function drag(el, scale, draw, done) {
+  el.onpointerdown = e => {
+    const b = el.getBoundingClientRect(), at = v => ({ x: Math.min(Math.max(v.clientX - b.left, 0), b.width) / scale(), y: Math.min(Math.max(v.clientY - b.top, 0), b.height) / scale() });
+    const a = at(e); let r = null; el.setPointerCapture(e.pointerId);
+    el.onpointermove = v => { const c = at(v); r = { x: Math.min(a.x, c.x), y: Math.min(a.y, c.y), w: Math.abs(a.x - c.x), h: Math.abs(a.y - c.y) }; draw(r); };
+    el.onpointerup = () => { el.onpointermove = el.onpointerup = null; done(r && r.w > 8 && r.h > 8 ? r : null); };
+  };
+}
+const place = (el, r, s = 1) => { el.style.cssText = `left:${r.x * s}px;top:${r.y * s}px;width:${r.w * s}px;height:${r.h * s}px`; };
+drag($('overlay'), () => 1, r => { if (mode !== 'shot' && mode !== 'text') return; $('overlay').className = 'overlay'; $('sel').hidden = false; place($('sel'), r); },
+  r => { if (!r || (mode !== 'shot' && mode !== 'text')) return; region = r; stop(); captured(); });
+
+/* Cửa sổ sửa ảnh */
+let zoom = 1, limit = null;
+const TOOL_HINTS = { mask: 'Kéo để che. Chữ bị che sẽ không lấy được.', text: 'Kéo một vùng để chỉ lấy chữ ở đó.' };
+function pick(t) { tool = t; $('maskTool').classList.toggle('on', t === 'mask'); $('textTool').classList.toggle('on', t === 'text'); $('toolHint').textContent = TOOL_HINTS[t] || ''; }
+const scanned = () => limit ? { ...limit, x: limit.x + region.x, y: limit.y + region.y } : region;
+function render() {
+  const room = $('editor').querySelector('.canvas');
+  zoom = Math.min(1, (room.clientWidth - 24) / region.w, (room.clientHeight - 24) / region.h);
+  $('shot').style.width = `${region.w * zoom}px`; $('shot').style.height = `${region.h * zoom}px`; $('shot').innerHTML = ''; picture($('shot'), zoom);
+  masks.forEach(m => { const d = document.createElement('div'); d.className = 'mask'; place(d, { ...m, x: m.x - region.x, y: m.y - region.y }, zoom); $('shot').append(d); });
+  if (!$('panel').hidden) linesIn(scanned(), masks).flat().forEach(c => { const d = document.createElement('div'); d.className = 'hit'; place(d, { x: c.x - region.x - 2, y: c.y - region.y, w: c.w + 4, h: c.h }, zoom); $('shot').append(d); });
+  if (limit) { const d = document.createElement('div'); d.className = 'area'; place(d, limit, zoom); $('shot').append(d); }
+}
+function openEditor() { clearTimeout(timer); $('popup').hidden = true; $('editor').hidden = false; $('panel').hidden = true; limit = null; pick(null); $('size').textContent = `${Math.round(region.w)} × ${Math.round(region.h)}`; render(); }
+function scan() {
+  ready(() => {
+    pick('text'); $('panel').hidden = false; render();
+    const t = textIn(scanned(), masks);
+    $('panelLangs').textContent = `Đang đọc: ${names()}`; $('panelAdd').hidden = $('panelOdd').hidden = installed.size === Object.keys(PACKS).length;
+    $('panelTitle').textContent = !t ? 'Không tìm thấy chữ' : limit ? 'Chữ trong vùng đã chọn' : 'Chữ trong ảnh'; $('panelText').value = t; $('panelWarn').hidden = !doubtful(t); $('panelCopy').disabled = !t;
+    $('panelCopy').textContent = 'Copy chữ';
+  });
+}
+$('textTool').onclick = () => { if (tool === 'text') { $('panel').hidden = true; limit = null; pick(null); render(); } else scan(); };
+$('maskTool').onclick = () => pick(tool === 'mask' ? null : 'mask');
+$('panelAdd').onclick = () => setup(scan);
+$('panelAll').onclick = () => { limit = null; scan(); };
+$('panelText').oninput = () => { $('panelCopy').textContent = 'Copy chữ'; $('panelCopy').disabled = !$('panelText').value; };
+$('panelCopy').onclick = () => { $('clip').value = $('panelText').value; $('panelCopy').textContent = 'Đã copy'; };
+$('closeEditor').onclick = () => { $('editor').hidden = true; };
+drag($('shot'), () => zoom, r => {
+  if (!tool) return; let d = $('shot').querySelector('.draft'); if (!d) { d = document.createElement('div'); d.className = `draft ${tool === 'mask' ? 'mask' : 'area'}`; $('shot').append(d); } place(d, r, zoom);
+}, r => {
+  if (!tool || !r) return;
+  if (tool === 'mask') { masks.push({ ...r, x: r.x + region.x, y: r.y + region.y }); if ($('panel').hidden) render(); else scan(); } else { limit = r; scan(); }
+});
+
+$('start').onclick = start;
+$('forget').onclick = () => { installed.clear(); setMode('text'); start(); };
+$('offline').onclick = () => { offline = !offline; $('offline').classList.toggle('on', offline); $('offline').setAttribute('aria-pressed', offline); };
+$('theme').onclick = () => { const r = document.documentElement; r.dataset.theme = r.dataset.theme === 'dark' ? 'light' : 'dark'; };
+document.onkeydown = e => { if ($('modes').hidden || e.target.tagName === 'TEXTAREA') return; if (e.key === 'Escape') stop(); if (e.key.toLowerCase() === 't' && !e.ctrlKey) setMode('text'); };
+if (matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.dataset.theme = 'dark';
+setMode('text');
+</script>
+</body>
+</html>
