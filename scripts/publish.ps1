@@ -49,5 +49,5 @@ if ($CheckOnly) { return $notes }
 
 $notesFile = "$Built\notes.md"
 [IO.File]::WriteAllText($notesFile, $notes)
-gh release create $Tag $msi $exe $manifest --verify-tag --title $Tag --notes-file $notesFile
+gh release create $Tag $msi $exe $manifest --verify-tag --latest --title $Tag --notes-file $notesFile
 if ($LASTEXITCODE -ne 0) { throw 'GitHub did not create the release.' }
