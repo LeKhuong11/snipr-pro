@@ -2,8 +2,6 @@
 
 use crate::geometry::Rect;
 
-/// In percent. Pictures without text give a few words below this.
-const MIN_CONFIDENCE: f32 = 30.0;
 /// A wider gap, in line heights, separates two cells of a table.
 const CELL_GAP: f32 = 1.5;
 /// The level of rows about a word; the others describe blocks and lines.
@@ -24,8 +22,12 @@ pub struct Reading {
 
 impl Reading {
     /// `tsv` is Tesseract's table of words in a picture enlarged by `zoom`.
-    pub fn parse(tsv: &str, zoom: i32) -> Self {
-        let words: Vec<Word> = tsv.lines().filter_map(Word::parse).collect();
+    /// Words less certain than `min_confidence`, in percent, are left out.
+    pub fn parse(tsv: &str, zoom: i32, min_confidence: f32) -> Self {
+        let words: Vec<Word> = tsv
+            .lines()
+            .filter_map(|row| Word::parse(row, min_confidence))
+            .collect();
         let lines = words
             .chunk_by(|a, b| a.line == b.line)
             .map(|words| to_cells(words, zoom))
@@ -53,6 +55,15 @@ pub fn has_doubtful_numbers(text: &str) -> bool {
     text.contains(is_japanese) && text.contains(is_digit)
 }
 
+/// Whether Japanese outweighs Latin letters, none of which has an accent, as
+/// those of Vietnamese do.
+pub fn is_mostly_japanese(text: &str) -> bool {
+    let is_foreign = |c: &char| c.is_alphabetic() && !is_japanese(*c);
+    let japanese = text.chars().filter(|&c| is_japanese(c)).count();
+    let latin = text.chars().filter(is_foreign).count();
+    japanese > latin && text.chars().filter(is_foreign).all(|c| c.is_ascii())
+}
+
 struct Word<'a> {
     /// The numbers of the block, the paragraph and the line.
     line: [&'a str; 3],
@@ -61,7 +72,7 @@ struct Word<'a> {
 }
 
 impl<'a> Word<'a> {
-    fn parse(row: &'a str) -> Option<Self> {
+    fn parse(row: &'a str, min_confidence: f32) -> Option<Self> {
         let columns: Vec<&str> = row.splitn(COLUMNS, '\t').collect();
         let &[
             level,
@@ -89,7 +100,7 @@ impl<'a> Word<'a> {
             top.checked_add(number(height)?)?,
         );
         let text = text.trim();
-        let is_certain = confidence.parse::<f32>().ok()? >= MIN_CONFIDENCE;
+        let is_certain = confidence.parse::<f32>().ok()? >= min_confidence;
         (level == WORD_LEVEL && is_certain && !text.is_empty()).then_some(Self {
             line: [block, paragraph, line],
             area,
@@ -147,6 +158,7 @@ mod tests {
     use super::*;
 
     const ZOOM: i32 = 3;
+    const LIMIT: f32 = 30.0;
 
     fn row(line: i32, left: i32, width: i32, conf: f32, text: &str) -> String {
         format!("5\t1\t1\t1\t{line}\t1\t{left}\t0\t{width}\t30\t{conf}\t{text}\n")
@@ -157,7 +169,7 @@ mod tests {
         let tsv = row(1, 0, 90, 96.0, "#1001")
             + &row(1, 300, 60, 96.0, "Hoàn")
             + &row(1, 372, 48, 96.0, "tất");
-        let reading = Reading::parse(&tsv, ZOOM);
+        let reading = Reading::parse(&tsv, ZOOM, LIMIT);
         assert_eq!(reading.text(), "#1001\tHoàn tất");
         assert_eq!(reading.lines[0][1].area, Rect::new(100, 0, 140, 10));
     }
@@ -165,7 +177,7 @@ mod tests {
     #[test]
     fn a_new_line_number_starts_a_new_line() {
         let tsv = row(1, 0, 90, 96.0, "one") + &row(2, 0, 90, 96.0, "two");
-        assert_eq!(Reading::parse(&tsv, ZOOM).text(), "one\ntwo");
+        assert_eq!(Reading::parse(&tsv, ZOOM, LIMIT).text(), "one\ntwo");
     }
 
     #[test]
@@ -174,27 +186,27 @@ mod tests {
             + &row(1, 62, 60, 96.0, "番号")
             + &row(1, 126, 60, 96.0, "1002")
             + &row(1, 190, 30, 96.0, "の");
-        assert_eq!(Reading::parse(&tsv, ZOOM).text(), "注文番号 1002 の");
+        assert_eq!(Reading::parse(&tsv, ZOOM, LIMIT).text(), "注文番号 1002 の");
     }
 
     #[test]
     fn uncertain_and_empty_words_are_dropped() {
         let noise = row(1, 0, 60, 29.9, "xx") + &row(1, 70, 60, 95.0, " ");
-        assert!(Reading::parse(&noise, ZOOM).is_empty());
+        assert!(Reading::parse(&noise, ZOOM, LIMIT).is_empty());
         let tsv = noise + &row(2, 0, 60, 30.0, "ok");
-        assert_eq!(Reading::parse(&tsv, ZOOM).text(), "ok");
+        assert_eq!(Reading::parse(&tsv, ZOOM, LIMIT).text(), "ok");
     }
 
     #[test]
     fn damaged_rows_are_skipped() {
-        assert!(Reading::parse("", ZOOM).is_empty());
+        assert!(Reading::parse("", ZOOM, LIMIT).is_empty());
         let tsv = String::from("level\tpage_num\tblock_num\n5\t1\t1\n\n")
             + "5\t1\t1\t1\t1\t1\tx\t0\t9\t30\t96\tbad\n"
             + "5\t1\t1\t1\t1\t1\t2147483647\t0\t9\t30\t96\tbad\n"
             + "5\t1\t1\t1\t1\t1\t0\t0\t-9\t30\t96\tbad\n"
             + "4\t1\t1\t1\t1\t0\t0\t0\t9\t30\t-1\t\n"
             + &row(1, 0, 60, 96.0, "good");
-        assert_eq!(Reading::parse(&tsv, ZOOM).text(), "good");
+        assert_eq!(Reading::parse(&tsv, ZOOM, LIMIT).text(), "good");
     }
 
     #[test]
@@ -202,6 +214,26 @@ mod tests {
         assert!(has_doubtful_numbers("合計 12,490円"));
         for text in ["合計", "Total 12", "Tổng 12"] {
             assert!(!has_doubtful_numbers(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn only_pictures_in_japanese_count_as_such() {
+        // Misread cells look like Latin letters.
+        for text in [
+            "種類\t金額\nx58\t5,500F9\n東京駅まで",
+            "ご注文は a@b.co まで。",
+        ] {
+            assert!(is_mostly_japanese(text), "{text}");
+        }
+        for text in [
+            "",
+            "12,490",
+            "Total",
+            "注文番号\tCustomer",
+            "保存する設定画面\tLưu",
+        ] {
+            assert!(!is_mostly_japanese(text), "{text}");
         }
     }
 }

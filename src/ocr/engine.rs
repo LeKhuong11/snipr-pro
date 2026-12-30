@@ -5,13 +5,17 @@ use std::path::Path;
 use std::time::Duration;
 
 use super::Language;
-use super::prepare::prepare;
-use super::reading::Reading;
+use super::prepare::{Prepared, prepare};
+use super::reading::{Reading, is_mostly_japanese};
 use crate::image::Image;
 use crate::platform::sandbox;
 
 const EXE: &str = "tesseract.exe";
 const TIMEOUT: Duration = Duration::from_secs(30);
+/// In percent. Pictures without text give a few words below this.
+const MIN_CONFIDENCE: f32 = 30.0;
+/// Japanese read on its own is less certain, but more often right.
+const MIN_CONFIDENCE_JAPANESE: f32 = 20.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Failure {
@@ -23,6 +27,26 @@ pub enum Failure {
 /// `folder` holds the engine and the data of all `languages`.
 pub fn read(folder: &Path, image: &Image, languages: &[Language]) -> Result<Reading, Failure> {
     let prepared = prepare(image).ok_or(Failure::TooLarge)?;
+    let reading = run(folder, &prepared, languages)?;
+    if needs_japanese_pass(languages, &reading) {
+        // The first result is still good when this one fails.
+        return Ok(run(folder, &prepared, &[Language::Japanese]).unwrap_or(reading));
+    }
+    Ok(reading)
+}
+
+/// The other languages take short Japanese words for Latin letters.
+fn needs_japanese_pass(languages: &[Language], reading: &Reading) -> bool {
+    languages.len() > 1
+        && languages.contains(&Language::Japanese)
+        && is_mostly_japanese(&reading.text())
+}
+
+fn run(folder: &Path, prepared: &Prepared, languages: &[Language]) -> Result<Reading, Failure> {
+    let min_confidence = match languages {
+        [Language::Japanese] => MIN_CONFIDENCE_JAPANESE,
+        _ => MIN_CONFIDENCE,
+    };
     let languages = codes(languages);
     let arguments = [
         "stdin",
@@ -40,11 +64,12 @@ pub fn read(folder: &Path, image: &Image, languages: &[Language]) -> Result<Read
         "tessedit_create_tsv=1",
     ]
     .map(OsStr::new);
-    let output = sandbox::run(&folder.join(EXE), &arguments, prepared.bmp, TIMEOUT)
+    let output = sandbox::run(&folder.join(EXE), &arguments, prepared.bmp.clone(), TIMEOUT)
         .map_err(|_| Failure::Engine)?;
     Ok(Reading::parse(
         &String::from_utf8_lossy(&output),
         prepared.zoom,
+        min_confidence,
     ))
 }
 
@@ -60,7 +85,9 @@ mod tests {
     use std::collections::BTreeMap;
     use std::time::Instant;
 
+    use super::super::reading::Cell;
     use super::*;
+    use crate::geometry::Rect;
     use crate::platform::{decode, process};
 
     fn filled(width: i32, height: i32) -> Image {
@@ -90,6 +117,25 @@ mod tests {
     fn languages_are_named_in_a_fixed_order() {
         assert_eq!(codes(&Language::ALL), "eng+vie+jpn");
         assert_eq!(codes(&[Language::Japanese]), "jpn");
+    }
+
+    #[test]
+    fn japanese_is_read_again_on_its_own() {
+        let reading = |text: &str| Reading {
+            lines: vec![vec![Cell {
+                text: text.into(),
+                area: Rect::new(0, 0, 9, 9),
+            }]],
+        };
+        let all = &Language::ALL;
+        assert!(needs_japanese_pass(all, &reading("注文番号")));
+        assert!(!needs_japanese_pass(all, &reading("Total 12")));
+        assert!(!needs_japanese_pass(all, &Reading::default()));
+        // It was read that way already, or cannot be.
+        let japanese = &[Language::Japanese];
+        assert!(!needs_japanese_pass(japanese, &reading("注文番号")));
+        let others = &[Language::English, Language::Vietnamese];
+        assert!(!needs_japanese_pass(others, &reading("注文番号")));
     }
 
     /// A made-up screenshot and what it says.
@@ -205,14 +251,16 @@ mod tests {
         let table = sample("eng", true, &["#1", "Total", "Paid", "Late"]);
         assert_eq!(score(&table, "#1\tTotal\nPaid"), 75.0);
         let samples = samples();
-        assert_eq!(samples.len(), 20);
+        assert_eq!(samples.len(), 27);
         assert!(samples.iter().all(|s| !s.want.is_empty()));
     }
 
     /// Pictures side by side, over and over, like a crowded 4K screen.
-    fn crowded_screen() -> Image {
+    fn crowded_screen(languages: &[&str]) -> Image {
         let mut screen = filled(3840, 2160);
-        let light = samples().into_iter().filter(|s| s.name.ends_with("light"));
+        let light = samples()
+            .into_iter()
+            .filter(|s| s.name.ends_with("light") && languages.contains(&s.language.as_str()));
         let pictures: Vec<Image> = light.map(|s| load(&s.name)).collect();
         let (mut left, mut top, mut row_height) = (0, 0, 0);
         for picture in pictures.iter().cycle() {
@@ -311,14 +359,21 @@ mod tests {
                 }
             }
 
-            let start = Instant::now();
-            let result = read(folder, &crowded_screen(), languages);
-            let seconds = start.elapsed().as_secs_f64();
-            let line = format!("4K screen with {}: {seconds:.1} s", codes(languages));
-            if result.is_err() {
-                problems.push(format!("{line}, {result:?}"));
+            // The second one is read twice.
+            for shown in [&["eng", "vie", "jpn", "mix"][..], &["jpn"]] {
+                let start = Instant::now();
+                let result = read(folder, &crowded_screen(shown), languages);
+                let seconds = start.elapsed().as_secs_f64();
+                let line = format!(
+                    "4K screen in {} with {}: {seconds:.1} s",
+                    shown.join("+"),
+                    codes(languages)
+                );
+                if result.is_err() {
+                    problems.push(format!("{line}, {result:?}"));
+                }
+                report.push(line);
             }
-            report.push(line);
         }
 
         annotate("notice", "accuracy and time", &report);
