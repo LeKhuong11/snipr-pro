@@ -41,7 +41,7 @@ Popup có thêm nút **Lấy chữ** cạnh **Lưu** và **Ghim**. Bấm vào th
 
 | Thẻ | Nội dung và nút | Tự đóng |
 |---|---|---|
-| **Tải bộ đọc chữ** | "Chỉ tải một lần. Ảnh được đọc ngay trên máy, không gửi đi đâu." Danh sách ngôn ngữ kèm dung lượng, **Để sau**, **Tải 4,9 MB** | Không |
+| **Tải bộ đọc chữ** | "Chỉ tải một lần. Ảnh được đọc ngay trên máy, không gửi đi đâu." Danh sách ngôn ngữ kèm dung lượng, **Để sau**, **Tải 4,3 MB** | Không |
 | **Thêm ngôn ngữ** | Như trên, chỉ liệt kê ngôn ngữ chưa có, chọn sẵn hết | Không |
 | **Đang tải bộ đọc chữ** | Phần trăm và thanh tiến trình | Không |
 | **Chưa tải được bộ đọc chữ** | "Kiểm tra mạng rồi thử lại. Ảnh vừa chụp vẫn còn.", **Thử lại** | Không |
@@ -71,7 +71,7 @@ Popup có thêm nút **Lấy chữ** cạnh **Lưu** và **Ghim**. Bấm vào th
 
 | Hướng | Kết quả |
 |---|---|
-| **Tesseract, tải khi cần** **[Bạn]** | Chọn. Trên 20 ảnh mẫu: Anh và Việt 100%, Nhật khoảng 98% đoạn văn và 75–81% ô trong bảng |
+| **Tesseract, tải khi cần** **[Bạn]** | Chọn. Trên 27 ảnh mẫu: Anh 100%, Việt 99–100%, Nhật khoảng 97% đoạn văn và 78% ô trong bảng |
 | Tesseract kèm sẵn trong MSI | File cài tăng từ 0,9 lên khoảng 7 MB, mà người cập nhật trong app vẫn không có |
 | Windows.Media.Ocr | Không có gói tiếng Việt, đo được 75% |
 | PaddleOCR | Thiếu phần lớn chữ có dấu của tiếng Việt |
@@ -83,16 +83,17 @@ Thư mục `%LOCALAPPDATA%\snipr-pro\ocr`, không cần quyền admin:
 
 | File | Tải về | Trên ổ đĩa |
 |---|---|---|
-| `tesseract.exe` (luôn cần) | 2,6 MB | 5,5 MB |
-| `eng.traineddata` | 1,9 MB | 3,9 MB |
+| `tesseract.exe` (luôn cần) | 1,9 MB | 4,6 MB |
+| `eng.traineddata` | 2,0 MB | 4,1 MB |
 | `vie.traineddata` | 0,4 MB | 0,5 MB |
-| `jpn.traineddata` | 1,5 MB | 2,4 MB |
+| `jpn.traineddata` | 1,5 MB | 2,5 MB |
 
-Đây là số đo từ bản thử. Số hiện trong app lấy từ bản thật sẽ phát hành, có thể nhỏ hơn.
+Đây là số đo từ bản build thử. Số hiện trong app lấy từ bản thật sẽ phát hành.
 
 ### 4.3 Nguồn và cách tin được
 
 - GitHub build Tesseract **5.5.6** và Leptonica **1.87.0** từ mã nguồn, khoá theo mã commit. Tắt bộ đọc đời cũ, mạng, file nén, và mọi định dạng ảnh có thư viện riêng (PNG, JPEG, TIFF…). App tự đưa ảnh vào ở dạng thô, nên phần dễ có lỗi nhất không nằm trong file chạy.
+- `tesseract.exe` được gắn khai báo dùng UTF-8, để chạy được khi tên người dùng Windows có dấu.
 - Dữ liệu ngôn ngữ lấy từ `tessdata_fast`, khoá theo mã commit.
 - Các file nằm ở bản phát hành riêng, tag `ocr-1`, trên repo của bạn. **Bản này không được đánh dấu "Latest"**: app tìm bản cập nhật và README tìm file MSI ở bản Latest, nên nếu nó chiếm chỗ thì cả hai sẽ hỏng.
 - **Mã SHA-256 của từng file nằm sẵn trong app.** App đã được ký bằng khóa của bạn, nên không cần ký thêm từng file. File nào không khớp mã thì bị bỏ, kể cả khi có người chiếm được tài khoản GitHub.
@@ -102,11 +103,12 @@ Thư mục `%LOCALAPPDATA%\snipr-pro\ocr`, không cần quyền admin:
 
 - Tesseract chạy ở tiến trình riêng, mỗi lần đọc một lần chạy, xong thì tắt. App không nạp nó vào bộ nhớ của mình.
 - Tiến trình đó chạy với quyền thấp: không ghi được vào file của người dùng, không mở được chương trình khác, bộ nhớ tối đa 2 GB, quá 30 giây thì bị tắt, và tắt theo app. Quyền này không chặn được mạng; bù lại, bản build không có phần mạng.
-- Ảnh đi qua ống dẫn trong bộ nhớ, không ghi ra file tạm.
+- Ảnh đi qua ống dẫn trong bộ nhớ dưới dạng BMP xám, không ghi ra file tạm. Không dùng PGM, vì trên Windows bộ đọc ghi PGM ra file tạm trước khi đọc.
 - Chuẩn bị ảnh: chuyển sang xám, đảo màu nếu nền tối, phóng to 3 lần. Ảnh lớn thì giảm xuống 2 hoặc 1 lần để không quá 40 triệu điểm ảnh và 32.000 px mỗi chiều. Vẫn quá thì báo **Ảnh quá lớn để đọc**.
 - Dùng mọi ngôn ngữ đã tải cùng lúc. Lần đo trước cho thấy độ chính xác giảm rất ít (Việt 99,1%, Nhật 97,4%). Người dùng không phải chọn ngôn ngữ cho từng ảnh.
+- Nếu chữ Nhật nhiều hơn chữ Latin và không có chữ Latin có dấu, app đọc lại lần hai chỉ bằng tiếng Nhật, vì khi đọc chung các ô chữ Nhật ngắn hay bị nhầm thành chữ Latin. Đo được: bảng Nhật từ 70,8% lên 78,1%, đoạn văn Nhật từ 96,1% lên 97,6%. Lần hai lỗi thì dùng kết quả lần đầu. **[Bạn]**
 - Bộ đọc trả về từng từ kèm vị trí. App ghép lại thành dòng, bỏ khoảng trắng thừa giữa các chữ Nhật, và đặt phím Tab ở chỗ khoảng cách rộng hơn 1,5 lần chiều cao dòng, để dán bảng vào Excel ra đúng ô. Đây là phần đoán nên có thể sai với bảng dày cột. **[Đề xuất]**
-- Từ có độ chắc chắn dưới 30% bị bỏ, để ảnh không có chữ không ra ký tự rác.
+- Từ có độ chắc chắn dưới 30% bị bỏ (20% khi chỉ đọc tiếng Nhật), để ảnh không có chữ ít ra ký tự rác.
 
 ## 5. Gỡ cài đặt
 
@@ -125,7 +127,9 @@ Thư mục `%LOCALAPPDATA%\snipr-pro\ocr`, không cần quyền admin:
 
 - Độ chính xác đo trên ảnh mẫu rõ nét. Ảnh mờ, chữ nghệ thuật, chữ viết tay chưa đo.
 - Chữ Nhật viết dọc chưa hỗ trợ.
-- Bảng tiếng Nhật và số trong chữ Nhật còn sai nhiều.
+- Bảng tiếng Nhật và số trong chữ Nhật còn sai nhiều. Có bảng bị mất cả một hàng, và các ô gần nhau có thể dính làm một.
+- Ảnh không có chữ nhưng nhiều hạt hoặc vân sóng vẫn có thể ra vài chữ rác.
+- Windows 10 trước bản 1903 không đọc được chữ nếu tên người dùng có ký tự ngoài bảng mã của máy.
 - Phần mềm diệt virus có thể chặn `tesseract.exe` vì file chưa có chứng chỉ số. Khi đó app báo không đọc được.
 - Mạng công ty chặn GitHub thì không tải được.
 
@@ -136,7 +140,7 @@ Thư mục `%LOCALAPPDATA%\snipr-pro\ocr`, không cần quyền admin:
 ## 9. Tiêu chí hoàn thành
 
 - File exe của app vẫn dưới 2 MB. Khi không lấy chữ, app không có tiến trình phụ nào.
-- Đo bằng chính bộ đọc sẽ phát hành và code của app, trên 20 ảnh mẫu, với cả hai tổ hợp Anh + Việt và cả ba thứ tiếng:
+- Đo bằng chính bộ đọc sẽ phát hành và code của app, trên 27 ảnh mẫu, với cả hai tổ hợp Anh + Việt và cả ba thứ tiếng:
 
 | Ảnh | Tối thiểu |
 |---|---|
@@ -144,7 +148,7 @@ Thư mục `%LOCALAPPDATA%\snipr-pro\ocr`, không cần quyền admin:
 | Ô trong bảng Anh, Việt | 95% |
 | Đoạn văn Nhật (cả ba thứ tiếng) | 96% |
 | Ô trong bảng Nhật (cả ba thứ tiếng) | 70% |
-| Ảnh không có chữ | Không ra ký tự nào |
+| Ảnh không có chữ (trắng, dải màu, 3×3) | Không ra ký tự nào |
 
 - Test tự động: phần đã che không lọt vào ảnh đưa cho bộ đọc; file sai mã bị từ chối; tiến trình đọc chạy với quyền thấp và bị tắt khi quá giờ; copy chữ rồi chuyển app không bị ảnh đè.
 - Test bộ cài trên GitHub: nâng cấp giữ bộ đọc, gỡ thì xoá.

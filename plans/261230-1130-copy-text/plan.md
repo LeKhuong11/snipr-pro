@@ -22,7 +22,7 @@
 
 ## Global Constraints
 
-- Không thêm crate mới. Chỉ thêm feature của crate `windows`: `Win32_Storage_Compression`, `Win32_System_JobObjects`, `Win32_System_Pipes`, `Win32_Storage_FileSystem`.
+- Không thêm crate mới. Chỉ thêm feature của crate `windows`: `Win32_Storage_Compression`, `Win32_System_JobObjects`.
 - File exe của app dưới 2 MB.
 - Theo skill `rust` của dự án: không `unwrap()`/`expect()` ngoài test, mỗi khối `unsafe` có `// SAFETY:`, Win32 chỉ nằm trong `src/platform/`.
 - Code, comment, commit bằng tiếng Anh. Chữ trên giao diện bằng tiếng Việt, đúng nguyên văn như spec mục 2.
@@ -45,7 +45,7 @@
 | File | Trách nhiệm |
 |---|---|
 | `src/ocr/mod.rs` (mới) | `Language`, khai báo module |
-| `src/ocr/prepare.rs` (mới) | Ảnh màu → ảnh xám, đảo, phóng to, dạng PGM |
+| `src/ocr/prepare.rs` (mới) | Ảnh màu → ảnh xám, đảo, phóng to, dạng BMP |
 | `src/ocr/reading.rs` (mới) | TSV → dòng, ô, chữ |
 | `src/ocr/engine.rs` (mới) | Gọi bộ đọc cho một ảnh |
 | `src/ocr/files.rs` (mới) | Danh sách file, tải, kiểm tra, cài |
@@ -55,7 +55,7 @@
 | `src/ui/text_card.rs` (mới) | Các thẻ ở mục 2.4 của spec |
 | `src/ui/text_panel.rs` (mới) | Khung chữ trong cửa sổ sửa |
 | `.github/workflows/ocr.yml`, `ocr/build.ps1`, `ocr/pack.ps1` (mới) | Build, đo, phát hành bộ đọc |
-| `tests/ocr/` (mới) | 20 ảnh mẫu và `truth.json`, chép từ nhánh `ocr-trial` (ảnh bịa, khoảng 370 KB) |
+| `tests/ocr/` (mới) | 27 ảnh mẫu và `truth.json`: 20 ảnh chép từ nhánh `ocr-trial`, thêm 7 bảng có chữ Nhật (ảnh bịa) |
 
 ---
 
@@ -73,19 +73,19 @@ impl Language {
     pub fn name(self) -> &'static str;                     // "Tiếng Việt", "English", "日本語"
     pub fn code(self) -> &'static str;                     // "vie", "eng", "jpn"
 }
-pub struct Prepared { pub pgm: Vec<u8>, pub zoom: i32 }
+pub struct Prepared { pub bmp: Vec<u8>, pub zoom: i32 }
 pub fn prepare(image: &Image) -> Option<Prepared>;         // None: quá lớn
 ```
 
-- [ ] **Step 1: Viết test trong `prepare.rs`**
+- [x] **Step 1: Viết test trong `prepare.rs`**
   - `the_picture_is_enlarged_as_far_as_the_limits_allow`: hàm `zoom_for(width, height) -> Option<i32>` cho `(100, 100) → Some(3)`, `(3840, 2160) → Some(2)`, `(1000, 20_000) → Some(1)`, `(1000, 32_001) → None`, `(1, 1) → Some(3)`.
   - `dark_pictures_are_inverted`: ảnh 10×10 nền `#1B1D21` có một điểm trắng cho ra góc ảnh sáng (> 200); ảnh nền trắng giữ nguyên góc 255.
-  - `the_header_matches_the_data`: ảnh 4×2 cho `pgm` bắt đầu bằng `b"P5\n12 6\n255\n"` và phần sau dài đúng 72 byte.
+  - `the_header_matches_the_data`: ảnh 3×2 cho `bmp` xám 8 bit, 9×6, đầu file 54 byte, mỗi hàng đệm thành 12 byte, phần sau dài đúng 72 byte.
   - `flat_areas_stay_flat`: ảnh một màu xám 128 cho ra mọi điểm bằng 128 (hệ số nội suy cộng lại bằng 1).
-- [ ] **Step 2:** `cargo test ocr::prepare` → FAIL vì chưa có hàm.
-- [ ] **Step 3: Viết `prepare`.** Hằng số `MAX_ZOOM = 3`, `MAX_PIXELS = 40_000_000`, `MAX_SIDE = 32_000`. Xám theo hệ số 0.299/0.587/0.114. Nền tối khi trung vị độ sáng < 128. Phóng to bằng nội suy bậc ba (a = −0.5, cùng công thức Pillow đã dùng khi đo), tách hai chiều, hệ số tính sẵn cho từng pha, mẫu ngoài mép lấy điểm mép, kết quả kẹp về 0–255.
-- [ ] **Step 4:** `cargo test ocr::prepare` → PASS.
-- [ ] **Step 5: Commit** `feat: prepare pictures for text recognition`
+- [x] **Step 2:** `cargo test ocr::prepare` → FAIL vì chưa có hàm.
+- [x] **Step 3: Viết `prepare`.** Hằng số `MAX_ZOOM = 3`, `MAX_PIXELS = 40_000_000`, `MAX_SIDE = 32_000`. Xám theo hệ số 0.299/0.587/0.114. Nền tối khi trung vị độ sáng < 128. Phóng to bằng nội suy bậc ba (a = −0.5, cùng công thức Pillow đã dùng khi đo), tách hai chiều, hệ số tính sẵn cho từng pha, mẫu ngoài mép lấy điểm mép, kết quả kẹp về 0–255.
+- [x] **Step 4:** `cargo test ocr::prepare` → PASS.
+- [x] **Step 5: Commit** `feat: prepare pictures for text recognition`
 
 ### Task 2: Ghép chữ từ kết quả
 
@@ -96,25 +96,26 @@ pub fn prepare(image: &Image) -> Option<Prepared>;         // None: quá lớn
 pub struct Cell { pub text: String, pub area: Rect }       // area theo điểm ảnh của ảnh gốc
 pub struct Reading { pub lines: Vec<Vec<Cell>> }           // Clone, Debug, Default, PartialEq
 impl Reading {
-    pub fn parse(tsv: &str, zoom: i32) -> Self;
+    pub fn parse(tsv: &str, zoom: i32, min_confidence: f32) -> Self;
     pub fn text(&self) -> String;                          // ô cách nhau '\t', dòng cách nhau '\n'
     pub fn is_empty(&self) -> bool;
 }
 pub fn has_doubtful_numbers(text: &str) -> bool;           // có cả chữ Nhật và chữ số
+pub fn is_mostly_japanese(text: &str) -> bool;             // có nên đọc lại chỉ bằng tiếng Nhật không
 ```
 
 TSV của Tesseract có 12 cột: `level page_num block_num par_num line_num word_num left top width height conf text`. Chỉ lấy `level == 5`. Dòng mới khi `(block, par, line)` đổi.
 
-- [ ] **Step 1: Viết test**, dùng hàm phụ `row(line, left, width, conf, text)` cao 30, `zoom` 3:
+- [x] **Step 1: Viết test**, dùng hàm phụ `row(line, left, width, conf, text)` cao 30, `zoom` 3:
   - `words_far_apart_become_cells`: `#1001` tại 0–90, `Hoàn` tại 300–360, `tất` tại 372–420 → `"#1001\tHoàn tất"`, ô thứ hai có `area == Rect::new(100, 0, 140, 10)`.
   - `japanese_words_have_no_spaces_between_them`: `注文`, `番号`, `1002`, `の` sát nhau → `"注文番号 1002 の"`.
   - `uncertain_and_empty_words_are_dropped`: `conf` 29.9 và chữ `" "` bị bỏ; ảnh chỉ có chúng cho `is_empty() == true`.
   - `damaged_rows_are_skipped`: dòng thiếu cột, số không hợp lệ, chuỗi rỗng → không panic, các dòng đúng vẫn còn.
   - `japanese_with_digits_is_doubtful`: `"合計 12,490円"` true; `"合計"`, `"Total 12"`, `"Tổng 12"` false.
-- [ ] **Step 2:** `cargo test ocr::reading` → FAIL.
-- [ ] **Step 3: Viết.** `MIN_CONFIDENCE = 30.0`, `CELL_GAP = 1.5` lần chiều cao từ cao nhất trong dòng. Chữ Nhật: U+3000–30FF, U+3400–9FFF, U+FF00–FFEF. Hai từ cùng là chữ Nhật ở chỗ tiếp giáp thì nối liền, còn lại cách một dấu cách. Toạ độ chia `zoom`: mép trái/trên làm tròn xuống, mép phải/dưới làm tròn lên.
-- [ ] **Step 4:** `cargo test ocr::reading` → PASS.
-- [ ] **Step 5: Commit** `feat: turn recognized words into lines and cells`
+- [x] **Step 2:** `cargo test ocr::reading` → FAIL.
+- [x] **Step 3: Viết.** `CELL_GAP = 1.5` lần chiều cao từ cao nhất trong dòng. Chữ Nhật: U+3000–30FF, U+3400–9FFF, U+FF00–FFEF. Hai từ cùng là chữ Nhật ở chỗ tiếp giáp thì nối liền, còn lại cách một dấu cách. Toạ độ chia `zoom`: mép trái/trên làm tròn xuống, mép phải/dưới làm tròn lên.
+- [x] **Step 4:** `cargo test ocr::reading` → PASS.
+- [x] **Step 5: Commit** `feat: turn recognized words into lines and cells`
 
 ### Task 3: Chạy chương trình với quyền thấp
 
@@ -127,16 +128,16 @@ pub fn run(exe: &Path, arguments: &[&OsStr], input: Vec<u8>, timeout: Duration) 
 ```
 Lỗi khi: không chạy được, quá giờ (tiến trình bị tắt), mã thoát khác 0, hoặc in quá `MAX_OUTPUT = 32 MiB`.
 
-- [ ] **Step 1: Viết test** với chương trình có sẵn trong `System32`:
+- [x] **Step 1: Viết test** với chương trình có sẵn trong `System32`:
   - `the_program_runs_with_low_rights`: `whoami.exe /groups` in ra `S-1-16-4096`.
   - `large_input_and_output_do_not_block_each_other`: `findstr.exe x` nhận 4 MiB gồm các dòng `"x…\n"` dài 64 byte, trả lại đủ số dòng.
   - `a_program_that_takes_too_long_is_ended`: `ping.exe -n 30 127.0.0.1`, giờ hạn 300 ms → `Err`, tổng thời gian dưới 3 giây.
   - `a_failure_is_reported`: `findstr.exe x` với đầu vào không có `x` → `Err`.
   - `it_cannot_start_other_programs`: `cmd.exe /c whoami` → `Err`.
-- [ ] **Step 2:** `cargo test platform::sandbox` → FAIL.
-- [ ] **Step 3: Viết.** Token của tiến trình hiện tại → `CreateRestrictedToken(DISABLE_MAX_PRIVILEGE)` → mức toàn vẹn Low (`S-1-16-4096`) → `CreateProcessAsUserW` với `CREATE_SUSPENDED | DETACHED_PROCESS | EXTENDED_STARTUPINFO_PRESENT` (không có console, để `conhost` không tính vào giới hạn một tiến trình), chỉ kế thừa đúng ba handle qua `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`; stderr vào `NUL`. Gán vào job `KILL_ON_JOB_CLOSE`, `ACTIVE_PROCESS` = 1, `PROCESS_MEMORY` = 2 GiB rồi mới `ResumeThread`. Tham số nối theo quy tắc trích dẫn của `CommandLineToArgvW`. Ghi stdin ở luồng riêng, đọc stdout ở luồng riêng, luồng gọi chờ tiến trình tới hạn; quá hạn thì đóng job để hai luồng kia thoát. Mỗi handle có một chủ và đóng trong `Drop`.
-- [ ] **Step 4:** `cargo test platform::sandbox` → PASS.
-- [ ] **Step 5: Commit** `feat: run helper programs with low rights and limits`
+- [x] **Step 2:** `cargo test platform::sandbox` → FAIL.
+- [x] **Step 3: Viết.** Token của tiến trình hiện tại → `CreateRestrictedToken(DISABLE_MAX_PRIVILEGE)` → mức toàn vẹn Low (`S-1-16-4096`) → `CreateProcessAsUserW` với `CREATE_SUSPENDED | DETACHED_PROCESS | EXTENDED_STARTUPINFO_PRESENT` (không có console, để `conhost` không tính vào giới hạn một tiến trình), chỉ kế thừa đúng ba handle qua `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`; stderr vào `NUL`. Gán vào job `KILL_ON_JOB_CLOSE`, `ACTIVE_PROCESS` = 1, `PROCESS_MEMORY` = 2 GiB rồi mới `ResumeThread`. Tham số nối theo quy tắc trích dẫn của `CommandLineToArgvW`. Ghi stdin ở luồng riêng, đọc stdout ở luồng riêng, luồng gọi chờ tiến trình tới hạn; quá hạn thì đóng job để hai luồng kia thoát. Mỗi handle có một chủ và đóng trong `Drop`.
+- [x] **Step 4:** `cargo test platform::sandbox` → PASS.
+- [x] **Step 5: Commit** `feat: run helper programs with low rights and limits`
 
 ### Task 4: Gọi bộ đọc, build và đo trên GitHub
 
@@ -148,22 +149,23 @@ pub enum Failure { TooLarge, Engine }                      // Clone, Copy, Debug
 pub fn read(folder: &Path, image: &Image, languages: &[Language]) -> Result<Reading, Failure>;
 ```
 
-- [ ] **Step 1: Viết test**
+- [x] **Step 1: Viết test**
   - `a_picture_that_is_too_large_is_refused`: ảnh 1×32.001 → `Err(Failure::TooLarge)` mà không cần có bộ đọc.
   - `a_missing_engine_is_an_error`: thư mục rỗng → `Err(Failure::Engine)`.
-  - `#[ignore] accuracy_of_the_released_engine`: đọc thư mục từ biến môi trường `SNIPR_OCR_DIR`; chạy 20 ảnh trong `tests/ocr/` qua `read` với `[English, Vietnamese]` và cả ba; so ngưỡng ở spec mục 9; in điểm và thời gian từng nhóm. Thêm ảnh trắng, ảnh dải màu chuyển và ảnh 3×3: đều phải `is_empty()`. Thêm ảnh 3840×2160 ghép từ các ảnh mẫu: xong trong 30 giây; in thời gian. Cách chấm chép từ `measure.py` của nhánh `ocr-trial` (khoảng cách sửa chữ, chuẩn hoá NFC và khoảng trắng).
-- [ ] **Step 2:** `cargo test ocr::engine` → FAIL.
-- [ ] **Step 3: Viết `read`.** Tham số: `stdin stdout --tessdata-dir <folder> -l <mã nối bằng +, theo thứ tự eng, vie, jpn> --psm 6 -c tessedit_create_tsv=1`. `TIMEOUT = 30 s`.
-- [ ] **Step 4:** `cargo test ocr::engine` → PASS (test đo bị bỏ qua trên máy này).
-- [ ] **Step 5: Viết `ocr/build.ps1`.** Lấy mã nguồn đúng commit và dừng nếu `git rev-parse HEAD` khác:
+  - `#[ignore] accuracy_of_the_released_engine`: đọc thư mục từ biến môi trường `SNIPR_OCR_DIR`; chạy 27 ảnh trong `tests/ocr/` qua `read` với `[English, Vietnamese]` và cả ba; so ngưỡng ở spec mục 9; in điểm và thời gian từng nhóm. Thêm ảnh trắng, ảnh dải màu chuyển và ảnh 3×3: đều phải `is_empty()`. Thêm ảnh 3840×2160 ghép từ các ảnh mẫu: xong trong 30 giây; in thời gian. Cách chấm chép từ `measure.py` của nhánh `ocr-trial` (khoảng cách sửa chữ, chuẩn hoá khoảng trắng; không chuẩn hoá NFC).
+- [x] **Step 2:** `cargo test ocr::engine` → FAIL.
+- [x] **Step 3: Viết `read`.** Tham số: `stdin stdout --tessdata-dir . -l <mã nối bằng +, theo thứ tự eng, vie, jpn> --psm 6 -c tessedit_create_tsv=1`, chạy ngay trong `<folder>` vì Tesseract không nhận đường dẫn có chữ ngoài bảng mã. `TIMEOUT = 30 s`. `MIN_CONFIDENCE = 30.0`, chỉ tiếng Nhật thì 20.0. Đọc lần hai chỉ bằng tiếng Nhật khi `is_mostly_japanese`.
+- [x] **Step 4:** `cargo test ocr::engine` → PASS (test đo bị bỏ qua trên máy này).
+- [x] **Step 5: Viết `ocr/build.ps1`.** Lấy mã nguồn đúng commit và dừng nếu `git rev-parse HEAD` khác:
   - Leptonica `13275a278eb55b5746e33f95fbf5a2c8f604b3ab`: `BUILD_SHARED_LIBS=OFF`, `SW_BUILD=OFF`, và `OFF` cho `ENABLE_ZLIB`, `ENABLE_PNG`, `ENABLE_GIF`, `ENABLE_JPEG`, `ENABLE_TIFF`, `ENABLE_WEBP`, `ENABLE_OPENJPEG`.
   - Tesseract `fd17c671c51d6f752f5497345b8cd789297042a6`: `BUILD_SHARED_LIBS=OFF`, `SW_BUILD=OFF`, `BUILD_TRAINING_TOOLS=OFF`, `DISABLED_LEGACY_ENGINE=ON`, `GRAPHICS_DISABLED=ON`, `DISABLE_TIFF=ON`, `DISABLE_ARCHIVE=ON`, `DISABLE_CURL=ON`, `OPENMP_BUILD=OFF`, `ENABLE_CCACHE=OFF`.
   - Cả hai: Release, `CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded`.
+  - Gắn `ocr/utf8.manifest` vào `tesseract.exe` bằng `mt.exe`, rồi thử nạp cả ba ngôn ngữ trong thư mục có tên `Đọc chữ 文字`.
   - Dữ liệu ngôn ngữ từ `tessdata_fast` commit `87416418657359cb625c412a48b6e1d6d41c29bd`.
   - Dừng nếu `dumpbin /dependents tesseract.exe` có DLL ngoài `KERNEL32`, `USER32`, `ADVAPI32`, `WS2_32`, `bcrypt`. Có `WS2_32` thì ghi rõ hàm nào kéo theo và báo người dùng, vì spec nói bản build không có phần mạng.
-- [ ] **Step 6: Viết `ocr/pack.ps1`.** Nén từng file bằng `Compress` của `cabinet.dll` (LZMS, số hiệu 5) thành `<tên>.lzms`; in bảng Rust `File { name, packed_size, size, packed_hash, hash }` ra thông báo của lần chạy, để chép vào `files.rs`. Mỗi lần build ra một exe khác nhau, nên chỉ chép bảng của lần chạy theo tag `ocr-1`.
-- [ ] **Step 7: Viết `ocr.yml`.** Chạy khi push nhánh `ocr-build` hoặc tag `ocr-*`. Một job: build → `cargo test --release -- --ignored accuracy_of_the_released_engine` với `SNIPR_OCR_DIR` → pack → tải lên artifact. Job `publish` chỉ chạy với tag, quyền `contents: write`, dùng đúng artifact đã đo: `gh release create $tag … --verify-tag --latest=false`, kèm `LICENSES.txt`. Các action khoá theo mã commit như `build.yml`.
-- [ ] **Step 8:** Trong `scripts/publish.ps1`, thêm `--latest` vào `gh release create`, để bản app luôn là bản Latest.
+- [x] **Step 6: Viết `ocr/pack.ps1`.** Nén từng file bằng `Compress` của `cabinet.dll` (LZMS, số hiệu 5) thành `<tên>.lzms`; in bảng Rust `File { name, packed_size, size, packed_hash, hash }` ra thông báo của lần chạy, để chép vào `files.rs`. Mỗi lần build ra một exe khác nhau, nên chỉ chép bảng của lần chạy theo tag `ocr-1`.
+- [x] **Step 7: Viết `ocr.yml`.** Chạy khi push nhánh `ocr-build` hoặc tag `ocr-*`. Một job: build → `cargo test --release -- --ignored accuracy_of_the_released_engine` với `SNIPR_OCR_DIR` → pack → tải lên artifact. Job `publish` chỉ chạy với tag, quyền `contents: write`, dùng đúng artifact đã đo: `gh release create $tag … --verify-tag --latest=false`, kèm `LICENSES.txt`. Các action khoá theo mã commit như `build.yml`.
+- [x] **Step 8:** Trong `scripts/publish.ps1`, thêm `--latest` vào `gh release create`, để bản app luôn là bản Latest.
 - [ ] **Step 9: Hỏi người dùng** rồi push nhánh `ocr-build`. Kết quả cần: test đo PASS. Không đạt ngưỡng thì dừng và báo số đo, không hạ ngưỡng.
 - [ ] **Step 10: Commit** `feat: build and measure the text recognition engine`
 
@@ -267,6 +269,7 @@ pub fn write_captured_text(owner: WindowRef, text: &str) -> Result<()>;   // nh�
   - `app.rs`: tách phần quyết định thành hàm thuần `fn after_reading(result: Result<Reading, Failure>) -> (Option<String>, Content)`; test `only_found_text_reaches_the_clipboard` cho bốn trường hợp: có chữ → `Some`; rỗng, `TooLarge`, `Engine` → `None`.
 - [ ] **Step 2:** `cargo test` → các test mới FAIL.
 - [ ] **Step 3: Viết.**
+  - Bỏ `#[allow(dead_code)]` trước `mod ocr;` trong `src/main.rs`.
   - Thanh chụp: mục **Lấy chữ** rộng 100, icon `Icon::ReadText` mới; phím `T` bật/tắt như `C`. Gợi ý: `Kéo chọn vùng có chữ  ·  Bấm chọn cửa sổ  ·  Enter cả màn hình  ·  Esc hủy`.
   - `App` giữ `text_card: RefCell<Option<TextCard>>`, `text_image: RefCell<Option<(Rc<Image>, Monitor)>>`, `reading: RefCell<Option<Task<_>>>`, `download: RefCell<Option<Task<_>>>`.
   - `fn read_text(&self, window, image: Rc<Image>, monitor: Monitor)`: chưa có ngôn ngữ → thẻ `Languages`; có rồi → thẻ `Reading` và `Task` gọi `engine::read`. Trong `Task`, kiểm tra `files::installed` ngay trước khi đọc; rỗng → quay về thẻ `Languages`.
