@@ -14,6 +14,7 @@ pub mod http;
 pub mod installed;
 pub mod png;
 pub mod process;
+pub mod sandbox;
 pub mod scroll_input;
 pub mod tray;
 pub mod window;
