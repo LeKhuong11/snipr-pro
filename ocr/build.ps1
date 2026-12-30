@@ -47,9 +47,20 @@ Install-Source (Get-Source 'tesseract-ocr/tesseract' $tesseract) @(
 
 New-Item $Out -ItemType Directory -Force | Out-Null
 Copy-Item "$installed\bin\tesseract.exe" $Out
+# Tesseract fails in a folder whose path does not fit the code page of the system, such
+# as one with a Vietnamese user name on an English Windows. UTF-8 fits every path.
+$manifestTool = Get-Item "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\mt.exe" | Select-Object -Last 1
+Invoke-Checked $manifestTool.FullName '-nologo', "-inputresource:$Out\tesseract.exe;#1", '-manifest',
+    "$PSScriptRoot\utf8.manifest", "-outputresource:$Out\tesseract.exe;#1"
 foreach ($language in 'eng', 'vie', 'jpn') {
     Invoke-WebRequest "https://github.com/tesseract-ocr/tessdata_fast/raw/$languageData/$language.traineddata" -OutFile "$Out\$language.traineddata"
 }
+
+# It loads the languages before it looks for the picture, so this tells whether it can.
+Push-Location -LiteralPath $Out
+$output = & .\tesseract.exe missing.bmp stdout --tessdata-dir . -l eng+vie+jpn 2>&1 | Out-String
+Pop-Location
+if ($output -notmatch 'cannot read input file') { throw "tesseract.exe cannot load the languages in ${Out}: $output" }
 
 $visualStudio = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
 $dumpbin = Get-Item "$visualStudio\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1
