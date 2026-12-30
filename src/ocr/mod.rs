@@ -1,6 +1,7 @@
 //! Reads text from pictures with Tesseract, which runs as a separate program.
 
 pub mod prepare;
+pub mod reading;
 
 /// In the order they are shown to the user.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
