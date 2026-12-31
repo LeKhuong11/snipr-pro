@@ -146,6 +146,7 @@ pub enum Button {
     Solid,
     Pin,
     Save,
+    Close,
     Background,
     Palette(usize),
     Padding(usize),
@@ -169,6 +170,7 @@ impl Button {
             Button::Solid => "Che bằng một màu".into(),
             Button::Pin => "Ghim ảnh lên trên mọi cửa sổ".into(),
             Button::Save => "Lưu thành file (Ctrl+S)".into(),
+            Button::Close => "Đóng cửa sổ này (Esc)".into(),
             Button::Background => "Bật hoặc tắt nền đẹp".into(),
             Button::Palette(i) => BACKGROUNDS[i].0.into(),
             Button::Padding(i) => format!("Viền {} px", background::PADDING[i]),
@@ -245,7 +247,7 @@ impl Layout {
 
         let y = bottom.top + (bottom.height() - px(ACTION_HEIGHT)) / 2;
         let mut right = width - px(PADDING);
-        for button in [Button::Save, Button::Pin, Button::Background] {
+        for button in [Button::Close, Button::Save, Button::Pin, Button::Background] {
             let area = Rect::new(right - px(ACTION_BUTTON), y, right, y + px(ACTION_HEIGHT));
             buttons.push((button, area));
             right = area.left - px(ACTION_GAP);
@@ -457,6 +459,7 @@ impl Layout {
             }
             Button::Pin => self.draw_text_button(canvas, theme, "Ghim", area, false, is_hovered),
             Button::Save => self.draw_text_button(canvas, theme, "Lưu", area, false, is_hovered),
+            Button::Close => self.draw_text_button(canvas, theme, "Thoát", area, false, is_hovered),
             Button::Background => {
                 self.draw_text_button(canvas, theme, "Khung", area, is_on, is_hovered)
             }

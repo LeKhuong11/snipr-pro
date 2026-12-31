@@ -552,6 +552,11 @@ impl State {
 
     // Keyboard and buttons
 
+    /// Without an image there is nothing to do but close the window.
+    fn is_usable(&self, button: Button) -> bool {
+        self.document.is_some() || button == Button::Close
+    }
+
     fn key(&mut self, window: WindowRef, key: Key) -> Result<()> {
         if window::ctrl_is_down() {
             match key {
@@ -600,6 +605,7 @@ impl State {
             Button::Solid => self.set_solid(true),
             Button::Pin => return self.pin(window),
             Button::Save => return self.save(window),
+            Button::Close => return self.copy_and_close(window),
             Button::Background | Button::Palette(_) | Button::Padding(_) | Button::Round => {
                 self.change_background(window, button);
             }

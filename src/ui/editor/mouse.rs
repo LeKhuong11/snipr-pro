@@ -46,7 +46,7 @@ impl State {
         self.action = Action::None;
         let layout = self.layout();
         if let Some(button) = layout.hit(p) {
-            if self.document.is_some() {
+            if self.is_usable(button) {
                 return self.push(window, button);
             }
             return Ok(());
@@ -234,7 +234,7 @@ impl State {
         }
         let layout = self.layout();
         self.text.is_edge_hovered = self.panel_edge().is_some_and(|edge| edge.contains(p));
-        self.hovered = layout.hit(p).filter(|_| self.document.is_some());
+        self.hovered = layout.hit(p).filter(|b| self.is_usable(*b));
         let panel = self.panel_layout()?;
         let part = panel.as_ref().and_then(|panel| panel.parts.hit(p));
         self.text.hovered = part.map(|(area, _)| *area);
@@ -500,6 +500,27 @@ mod tests {
             let arrow = shape(Shape::Arrow(at(0, 0), to));
             assert_eq!(resize_cursor(&arrow, 0), expected);
             assert_eq!(resize_cursor(&arrow, 1), expected);
+        }
+    }
+
+    #[test]
+    fn the_close_button_works_with_and_without_an_image() {
+        for has_image in [true, false] {
+            let (mut state, owner) = dragging();
+            state.release();
+            if !has_image {
+                state.document = None;
+            }
+            // Nothing new to copy, so the test leaves the clipboard alone.
+            state.copied = state.document.as_ref().map(|d| d.edits().clone());
+            let (width, height) = state.size;
+            let close = (0..width)
+                .rev()
+                .map(|x| at(x, height - 20))
+                .find(|p| state.layout().hit(*p).is_some())
+                .unwrap();
+            state.press(owner.handle(), close).unwrap();
+            assert!(state.closed.get());
         }
     }
 

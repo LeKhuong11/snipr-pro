@@ -67,7 +67,7 @@ App chụp màn hình cho Windows, viết bằng Rust, siêu nhẹ, đẹp, mở
 ├───────────────────────────────────────────────────┤
 │                   ảnh vừa chụp                    │
 ├───────────────────────────────────────────────────┤
-│ 1280 × 419  100%  gợi ý            [Ghim] [Lưu]   │
+│ 1280 × 419  100%  gợi ý    [Ghim] [Lưu] [Thoát]   │
 └───────────────────────────────────────────────────┘
 ```
 
@@ -90,7 +90,7 @@ App chụp màn hình cho Windows, viết bằng Rust, siêu nhẹ, đẹp, mở
 - 7 màu có sẵn: đỏ, cam, vàng, xanh lá, xanh dương, đen, trắng. 3 độ dày nét. App nhớ lựa chọn lần trước.
 - `Ctrl` + lăn chuột để zoom.
 - Sửa xong dán được ngay: app tự copy bản đã sửa khi chuyển sang cửa sổ khác hoặc đóng cửa sổ sửa. Không có thay đổi mới thì không đụng vào clipboard. **[Bạn]**
-- Không có nút Copy, vì app đã tự copy. **[Bạn]** `Enter` hoặc `Ctrl+C`: copy bản đã sửa rồi đóng. `Ctrl+S`: lưu PNG qua hộp thoại, có sẵn tên theo ngày giờ. `Esc`: đóng.
+- Không có nút Copy, vì app đã tự copy. **[Bạn]** `Enter` hoặc `Ctrl+C`: copy bản đã sửa rồi đóng. `Ctrl+S`: lưu PNG qua hộp thoại, có sẵn tên theo ngày giờ. `Esc` hoặc nút **Thoát**: đóng cửa sổ sửa, app vẫn chạy ngầm. **[Bạn]**
 - Khi đang gõ chữ, `Enter` xuống dòng, `Esc` kết thúc ô chữ, `Ctrl+C` copy chữ đang chọn.
 - Đóng cửa sổ không hỏi lại, vì ảnh kèm chú thích vẫn mở lại được từ khay (mục 3.5).
 - Mỗi ảnh mở một cửa sổ riêng. Màu sáng/tối theo chế độ hệ thống của Windows, giống popup.
