@@ -240,9 +240,18 @@ impl State {
         self.text.hovered = part.map(|(area, _)| *area);
         let text_box = panel.and_then(|panel| panel.text_box);
         let is_idle = matches!(self.action, Action::None);
+        let resizing = match &self.action {
+            Action::None => self
+                .selected_annotation()
+                .zip(self.handle_at(self.view.to_image(p))),
+            Action::Resize {
+                handle, changed, ..
+            } => Some((changed, *handle)),
+            _ => None,
+        };
         let is_grabbing = match self.action {
             Action::None => self.can_grab(self.view.to_image(p)),
-            Action::Move { .. } | Action::Resize { .. } => moves_own_shapes(self.tool),
+            Action::Move { .. } => moves_own_shapes(self.tool),
             _ => false,
         };
         window::set_cursor(if is_idle && self.text.is_edge_hovered {
@@ -251,6 +260,8 @@ impl State {
             Cursor::Text
         } else if !self.picture_area().contains(p) || self.document.is_none() {
             Cursor::Arrow
+        } else if let Some((shape, handle)) = resizing {
+            resize_cursor(shape, handle)
         } else {
             match self.tool {
                 Tool::Select => Cursor::Arrow,
@@ -347,6 +358,36 @@ fn is_drawn_by(shape: &Shape, tool: Tool) -> bool {
     )
 }
 
+/// Two arrows that point the way dragging this handle resizes the annotation.
+fn resize_cursor(a: &Annotation, handle: usize) -> Cursor {
+    if let Shape::Arrow(from, to) | Shape::Line(from, to) = &a.shape {
+        return cursor_along(to.x - from.x, to.y - from.y);
+    }
+    // Box handles go clockwise from the top-left corner.
+    match handle % 4 {
+        0 => Cursor::ResizeNwSe,
+        1 => Cursor::ResizeNs,
+        2 => Cursor::ResizeNeSw,
+        _ => Cursor::ResizeWe,
+    }
+}
+
+/// The two arrows nearest to a direction.
+fn cursor_along(dx: i32, dy: i32) -> Cursor {
+    let (dx, dy) = (dx as f32, dy as f32);
+    // Halfway between an axis and a diagonal.
+    let limit = std::f32::consts::FRAC_PI_8.tan();
+    if dy.abs() <= dx.abs() * limit {
+        Cursor::ResizeWe
+    } else if dx.abs() <= dy.abs() * limit {
+        Cursor::ResizeNs
+    } else if dx * dy > 0.0 {
+        Cursor::ResizeNwSe
+    } else {
+        Cursor::ResizeNeSw
+    }
+}
+
 /// Continues drawing a new shape while the mouse moves.
 fn drag_shape(shape: &mut Shape, start: Point, to: Point, constrain: bool) {
     match shape {
@@ -428,6 +469,37 @@ mod tests {
             state.start_action(at(270, 250)).unwrap();
             assert!(matches!(state.action, Action::Draw { .. }));
             assert!(state.selected.is_none());
+        }
+    }
+
+    #[test]
+    fn handles_show_which_way_they_resize() {
+        use Cursor::{ResizeNeSw, ResizeNs, ResizeNwSe, ResizeWe};
+        let shape = |shape| Annotation {
+            shape,
+            color: 0,
+            width: 4,
+        };
+        let frame = shape(Shape::Rect(AREA));
+        let center = AREA.center();
+        for (i, h) in frame.handles().into_iter().enumerate() {
+            let expected = match (h.x == center.x, h.y == center.y) {
+                (true, _) => ResizeNs,
+                (_, true) => ResizeWe,
+                _ if (h.x < center.x) == (h.y < center.y) => ResizeNwSe,
+                _ => ResizeNeSw,
+            };
+            assert_eq!(resize_cursor(&frame, i), expected, "handle {i}");
+        }
+        for (to, expected) in [
+            (at(100, 10), ResizeWe),
+            (at(-10, 100), ResizeNs),
+            (at(-90, -100), ResizeNwSe),
+            (at(100, -90), ResizeNeSw),
+        ] {
+            let arrow = shape(Shape::Arrow(at(0, 0), to));
+            assert_eq!(resize_cursor(&arrow, 0), expected);
+            assert_eq!(resize_cursor(&arrow, 1), expected);
         }
     }
 

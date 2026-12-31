@@ -84,6 +84,7 @@ App chụp màn hình cho Windows, viết bằng Rust, siêu nhẹ, đẹp, mở
 | Undo/redo **[Đề xuất]** | Áp dụng cho mọi thao tác, kể cả dời, xóa và cắt ảnh |
 
 - Khi đang chọn mũi tên, đường thẳng, đóng khung, elip hoặc highlight, rê chuột lên hình cùng loại đã vẽ thì con trỏ thành mũi tên 4 chiều và kéo để dời hình đó. Khung và elip rỗng nên phải rê lên đường viền. **[Bạn]**
+- Rê chuột lên chấm tròn của hình đang chọn thì con trỏ thành mũi tên 2 đầu theo hướng đổi cỡ. **[Bạn]**
 - Giữ `Shift` khi vẽ: mũi tên và đường thẳng bám theo góc 45°, khung thành hình vuông, elip thành hình tròn. **[Bạn]**
 - Thanh dưới hiện một dòng gợi ý theo công cụ đang chọn. **[Đề xuất]**
 - 7 màu có sẵn: đỏ, cam, vàng, xanh lá, xanh dương, đen, trắng. 3 độ dày nét. App nhớ lựa chọn lần trước.
