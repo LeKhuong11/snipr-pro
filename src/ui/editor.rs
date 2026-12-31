@@ -5,28 +5,44 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use super::shared::{Request, Shared};
+use super::text_panel::{self, Content, PanelLayout, TextPanel};
 use super::toolbar::{Button, Layout, Status, Tool};
 use super::{render, scaled, theme};
 use crate::annotation::{self, Annotation, Redaction, Shape};
-use crate::config::behavior::EDITOR_SCROLL_STEP;
-use crate::config::colors::{COLORS, CROP_DIM, TEXT_SELECTION_ALPHA, WHITE};
+use crate::config::behavior::{EDITOR_SCROLL_STEP, PROGRESS_REDRAW_MS};
+use crate::config::colors::{
+    COLORS, CROP_DIM, FOUND_TEXT_ALPHA, READ_DIM, TEXT_SELECTION_ALPHA, WHITE,
+};
 use crate::config::layout::annotation::WIDTHS;
 use crate::config::layout::editor::*;
+use crate::config::layout::text_panel::WIDTH;
 use crate::config::layout::toolbar::{BOTTOM_HEIGHT, MIN_WIDTH, TOP_HEIGHT};
 use crate::document::{Background, Document, Edits};
 use crate::export;
 use crate::geometry::{Point, Rect};
 use crate::image::Image;
+use crate::ocr::engine::{self, Failure};
+use crate::ocr::reading::Reading;
+use crate::ocr::{Language, files};
 use crate::platform::d2d::{Canvas, Color, Frame, Graphics, Text, Texture};
 use crate::platform::desktop::Monitor;
 use crate::platform::window::{self, Cursor, Event, Key, Kind, Window, WindowRef};
 use crate::platform::{Result, clipboard, decode, process};
 use crate::redact;
+use crate::task::Task;
 use crate::text_edit::TextEdit;
 use crate::view::View;
 
 const PADDING_TRANSITION: Duration = Duration::from_millis(180);
 const ANIMATION_FRAME_MS: u32 = 16;
+
+/// What an editor does when it opens.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Start {
+    Editing,
+    /// Reads the text in the image and copies it.
+    ReadingText,
+}
 
 pub struct Editor {
     _window: Window,
@@ -41,8 +57,11 @@ impl Editor {
         shared: Rc<Shared>,
         document: Option<Document>,
         monitor: &Monitor,
+        start: Start,
     ) -> Result<Self> {
-        let area = first_area(document.as_ref().map(Document::crop), monitor);
+        let reads_text = start == Start::ReadingText;
+        let panel_width = if reads_text { WIDTH } else { 0 };
+        let area = first_area(document.as_ref().map(Document::crop), panel_width, monitor);
         let closed = Rc::new(Cell::new(false));
         let unexported = Rc::new(Cell::new(false));
         let mut state = State {
@@ -69,10 +88,15 @@ impl Editor {
             action: Action::None,
             typing: None,
             hovered: None,
+            text: TextReader::default(),
             mouse_inside: false,
         };
         if let Some(document) = document {
             state.show(document);
+        }
+        if reads_text {
+            state.choose_tool(Tool::Read);
+            state.text.copies_result = true;
         }
         let window = Window::new(Kind::Editor, area, move |window, event| {
             state.on(window, event);
@@ -97,14 +121,14 @@ impl Editor {
 }
 
 /// Large enough for the image at full size if the monitor allows it.
-fn first_area(image: Option<Rect>, monitor: &Monitor) -> Rect {
+fn first_area(image: Option<Rect>, panel_width: i32, monitor: &Monitor) -> Rect {
     let px = |size| scaled(size, monitor.scale);
     let (width, height) = image.map_or((0, 0), |i| (i.width(), i.height()));
     let bars = TOP_HEIGHT + BOTTOM_HEIGHT;
     let wanted = Rect::new(
         0,
         0,
-        (width + px(MARGIN * 2)).max(px(MIN_WIDTH)) + px(FRAME_WIDTH),
+        (width + px(MARGIN * 2 + panel_width)).max(px(MIN_WIDTH)) + px(FRAME_WIDTH),
         (height + px(MARGIN * 2 + bars)).max(px(MIN_HEIGHT)) + px(FRAME_HEIGHT),
     );
     let room = monitor.work_area;
@@ -139,7 +163,40 @@ enum Action {
         start: Point,
         area: Rect,
     },
+    /// Choosing the part of the image to read.
+    Read {
+        start: Point,
+        area: Rect,
+    },
     SelectText,
+    /// The same in the panel with the text that was read.
+    SelectReadText,
+}
+
+/// `None` when the engine is missing or damaged.
+type Answer = Option<(std::result::Result<Reading, Failure>, Vec<Language>)>;
+
+/// All that decides which text can be read.
+#[derive(Clone, PartialEq)]
+struct Source {
+    redactions: Vec<Annotation>,
+    /// The part of the image that is read.
+    area: Rect,
+}
+
+/// Reading the text in the image.
+#[derive(Default)]
+struct TextReader {
+    /// Shown while there is one.
+    panel: Option<TextPanel>,
+    /// What the user chose to read; `None` for the whole image.
+    chosen: Option<Rect>,
+    /// What was read last. Another one means that the text is outdated.
+    source: Option<Source>,
+    task: Option<Task<Answer>>,
+    /// Whether the text goes to the clipboard as soon as it is there.
+    copies_result: bool,
+    hovered: Option<Rect>,
 }
 
 /// A text annotation being typed.
@@ -180,13 +237,14 @@ struct State {
     action: Action,
     typing: Option<Typing>,
     hovered: Option<Button>,
+    text: TextReader,
     mouse_inside: bool,
 }
 
 impl State {
     fn on(&mut self, window: WindowRef, event: Event) {
         self.follow_window(window);
-        let hovered = self.hovered;
+        let hovered = (self.hovered, self.text.hovered);
         let handled = match event {
             Event::Paint => self.on_paint(window),
             Event::Resized => Ok(()),
@@ -196,15 +254,17 @@ impl State {
                     .is_none_or(|(_, start)| start.elapsed() >= PADDING_TRANSITION)
                 {
                     self.padding_motion = None;
-                    window.stop_timer();
+                    self.rest_timer(window);
                 }
                 self.place_image();
+                self.follow_download(window);
                 Ok(())
             }
             Event::MouseMove(p) => self.mouse_move(window, p),
             Event::MouseLeave => {
                 self.mouse_inside = false;
                 self.hovered = None;
+                self.text.hovered = None;
                 Ok(())
             }
             Event::LeftDown(p) => self.press(window, p),
@@ -213,18 +273,12 @@ impl State {
                 self.release();
                 Ok(())
             }
-            Event::Wheel { at, dx, dy } => {
-                self.wheel(at, dx, dy);
-                Ok(())
-            }
+            Event::Wheel { at, dx, dy } => self.wheel(at, dx, dy),
+            Event::Woken => self.take_text(window),
             Event::KeyDown(key) if self.typing.is_some() => self.key_while_typing(window, key),
+            Event::KeyDown(key) if self.types_in_panel() => self.key_in_panel(window, key),
             Event::KeyDown(key) => self.key(window, key),
-            Event::Typed(unit) => {
-                if let Some(typing) = &mut self.typing {
-                    typing.edit.typed(unit);
-                }
-                Ok(())
-            }
+            Event::Typed(unit) => self.typed(unit),
             Event::Dropped(files) => files.finish().map_or(Ok(()), |path| {
                 let image = std::fs::read(path)
                     .map_err(Into::into)
@@ -236,6 +290,7 @@ impl State {
             Event::Close => self.copy_and_close(window),
             _ => return,
         };
+        self.refresh_text(window);
         if let Err(e) = handled {
             process::show_error(Some(window), &format!("Có lỗi.\n{}", e.message()));
         }
@@ -244,7 +299,7 @@ impl State {
             .set(document.is_some_and(Document::has_unexported_edits));
         let is_idle_move = matches!(event, Event::MouseMove(_))
             && matches!(self.action, Action::None)
-            && self.hovered == hovered;
+            && (self.hovered, self.text.hovered) == hovered;
         if event != Event::Paint && !is_idle_move {
             window.redraw();
         }
@@ -317,6 +372,22 @@ impl State {
         })
     }
 
+    /// Between the bars, beside the panel with the text.
+    fn picture_area(&self) -> Rect {
+        let mut area = self.layout().middle;
+        area.right -= self.panel_area().map_or(0, |panel| panel.width());
+        area
+    }
+
+    fn panel_area(&self) -> Option<Rect> {
+        self.text.panel.as_ref()?;
+        let middle = self.layout().middle;
+        // Part of the picture always stays visible.
+        let width = scaled(WIDTH, self.scale).min(middle.width() * 2 / 3);
+        let left = middle.right - width;
+        Some(Rect::new(left, middle.top, middle.right, middle.bottom))
+    }
+
     /// Where the image may be shown.
     fn room(&self) -> Rect {
         let margin = scaled(MARGIN, self.scale);
@@ -325,7 +396,7 @@ impl State {
             top,
             right,
             bottom,
-        } = self.layout().middle.expand(-margin);
+        } = self.picture_area().expand(-margin);
         Rect::new(left, top, right.max(left + 1), bottom.max(top + 1))
     }
 
@@ -341,7 +412,13 @@ impl State {
         }
     }
 
-    fn wheel(&mut self, at: Point, dx: f32, dy: f32) {
+    fn wheel(&mut self, at: Point, dx: f32, dy: f32) -> Result<()> {
+        if self.panel_area().is_some_and(|area| area.contains(at)) {
+            let by = -(dy * EDITOR_SCROLL_STEP * self.scale) as i32;
+            return self.in_text_box(|panel, graphics, text_box, scale| {
+                panel.scroll_by(graphics, text_box, scale, by)
+            });
+        }
         if window::ctrl_is_down() {
             self.view.zoom_at(at, dy);
             self.is_fitted = false;
@@ -357,6 +434,7 @@ impl State {
         if let Some(document) = &self.document {
             self.view.keep_in(self.framed_crop(document), self.room());
         }
+        Ok(())
     }
 
     // Changing the document
@@ -484,11 +562,288 @@ impl State {
     }
 
     fn choose_tool(&mut self, tool: Tool) {
-        self.tool = tool;
         self.selected = None;
+        if tool == Tool::Read {
+            if self.tool == Tool::Read && self.text.panel.is_some() {
+                return self.close_panel();
+            }
+            self.text.panel.get_or_insert_with(TextPanel::new);
+            self.place_image();
+        }
+        self.tool = tool;
+    }
+
+    // Reading text
+
+    /// Drops the text and whatever is still being read.
+    fn close_panel(&mut self) {
+        self.text = TextReader::default();
+        if self.tool == Tool::Read {
+            self.tool = Tool::Select;
+        }
+        self.place_image();
+    }
+
+    /// Reads again when the image changed in a way that matters.
+    fn refresh_text(&mut self, window: WindowRef) {
+        let Some(document) = &self.document else {
+            return;
+        };
+        if self.text.panel.is_none() || !matches!(self.action, Action::None) {
+            return;
+        }
+        let crop = document.crop();
+        self.text.chosen = self.text.chosen.and_then(|area| area.intersect(&crop));
+        let is_redaction = |a: &&Annotation| matches!(a.shape, Shape::Redact(..));
+        let source = Source {
+            redactions: document
+                .annotations()
+                .iter()
+                .filter(is_redaction)
+                .cloned()
+                .collect(),
+            area: self.text.chosen.unwrap_or(crop),
+        };
+        if self.text.source.as_ref() == Some(&source) {
+            return;
+        }
+        if self.text.source.replace(source).is_some() {
+            // Only what was captured is copied without asking.
+            self.text.copies_result = false;
+        }
+        self.start_reading(window);
+        window.redraw();
+    }
+
+    fn start_reading(&mut self, window: WindowRef) {
+        self.text.task = None;
+        let (Some(panel), Some(source)) = (&mut self.text.panel, &self.text.source) else {
+            return;
+        };
+        panel.start_reading(self.text.chosen.is_some());
+        let document = self.document.as_ref();
+        let image = document.and_then(|document| render::readable(document, source.area));
+        let (Some(image), Some(folder)) = (image, files::folder()) else {
+            panel.content = Content::ReadFailed;
+            return;
+        };
+        self.text.task = Some(Task::start(window.waker(), move |is_wanted| {
+            // Checked every time, right before the engine runs.
+            let languages = files::installed(&folder);
+            let is_ready = !languages.is_empty();
+            is_ready.then(|| {
+                let result = engine::read(&folder, &image, &languages, is_wanted);
+                (result, languages)
+            })
+        }));
+    }
+
+    fn take_text(&mut self, window: WindowRef) -> Result<()> {
+        let Some(answer) = self.text.task.as_ref().and_then(Task::take) else {
+            return Ok(());
+        };
+        self.text.task = None;
+        let Some((result, languages)) = answer else {
+            self.offer_languages(window);
+            return Ok(());
+        };
+        let (Some(panel), Some(source)) = (&mut self.text.panel, &self.text.source) else {
+            return Ok(());
+        };
+        let has_failed = result.is_err();
+        let text = panel.finish_reading(result, languages, render::corner(source.area));
+        // Still wanted when the user tries again.
+        let copies = self.text.copies_result && !has_failed;
+        self.text.copies_result &= has_failed;
+        if let Some(text) = text.filter(|_| copies) {
+            clipboard::write_captured_text(window, &text)?;
+            panel.mark_copied();
+        }
+        Ok(())
+    }
+
+    /// Lets the user choose what to download, unless a download is running already.
+    fn offer_languages(&mut self, window: WindowRef) {
+        let running = self.shared.running_download();
+        let Some(panel) = &mut self.text.panel else {
+            return;
+        };
+        match (running, files::folder()) {
+            (Some(download), _) => panel.content = Content::Downloading(download),
+            (None, Some(folder)) => panel.offer_languages(&folder),
+            (None, None) => panel.content = Content::ReadFailed,
+        }
+        if self.padding_motion.is_none() {
+            self.rest_timer(window);
+        }
+    }
+
+    /// The timer for when nothing moves.
+    fn rest_timer(&self, window: WindowRef) {
+        let content = self.text.panel.as_ref().map(|panel| &panel.content);
+        if let Some(Content::Downloading(_)) = content {
+            window.start_timer(PROGRESS_REDRAW_MS);
+        } else {
+            window.stop_timer();
+        }
+    }
+
+    fn follow_download(&mut self, window: WindowRef) {
+        let Some(panel) = &mut self.text.panel else {
+            return;
+        };
+        let Content::Downloading(download) = &panel.content else {
+            return;
+        };
+        match download.result() {
+            None => return,
+            Some(true) => self.start_reading(window),
+            Some(false) => {
+                panel.content = Content::DownloadFailed(download.languages.clone());
+            }
+        }
+        if self.padding_motion.is_none() {
+            self.rest_timer(window);
+        }
+    }
+
+    fn panel_layout(&self) -> Result<Option<PanelLayout>> {
+        let Some((panel, area)) = self.text.panel.as_ref().zip(self.panel_area()) else {
+            return Ok(None);
+        };
+        panel
+            .layout(&self.graphics, area, self.scale, theme::current())
+            .map(Some)
+    }
+
+    /// Does something with the text in the panel, if there is any.
+    fn in_text_box(
+        &mut self,
+        change: impl FnOnce(&mut TextPanel, &Graphics, Rect, f32) -> Result<()>,
+    ) -> Result<()> {
+        let text_box = self.panel_layout()?.and_then(|layout| layout.text_box);
+        match (&mut self.text.panel, text_box) {
+            (Some(panel), Some(text_box)) => change(panel, &self.graphics, text_box, self.scale),
+            _ => Ok(()),
+        }
+    }
+
+    fn press_panel(&mut self, window: WindowRef, p: Point) -> Result<()> {
+        self.finish_typing()?;
+        let Some(layout) = self.panel_layout()? else {
+            return Ok(());
+        };
+        let is_text = layout.text_box.is_some_and(|area| area.contains(p));
+        if let Some(panel) = &mut self.text.panel {
+            panel.is_typing = is_text;
+        }
+        if is_text {
+            self.action = Action::SelectReadText;
+            return self.put_read_cursor(p, window::shift_is_down());
+        }
+        match layout.parts.hit(p) {
+            Some((_, action)) => self.push_in_panel(window, action.clone()),
+            None => Ok(()),
+        }
+    }
+
+    fn put_read_cursor(&mut self, at: Point, select: bool) -> Result<()> {
+        self.in_text_box(|panel, graphics, text_box, scale| {
+            panel.put_cursor(graphics, text_box, scale, at, select)
+        })
+    }
+
+    fn push_in_panel(&mut self, window: WindowRef, action: text_panel::Action) -> Result<()> {
+        use text_panel::Action::*;
+        match action {
+            Close => self.close_panel(),
+            Copy => return self.copy_text(window),
+            // The change is noticed after this event.
+            WholeImage => self.text.chosen = None,
+            AddLanguages => self.offer_languages(window),
+            Toggle(row) => {
+                if let Some(panel) = &mut self.text.panel {
+                    panel.toggle(row);
+                }
+            }
+            Download(languages) => {
+                if let Some(folder) = files::folder() {
+                    self.shared.download(folder, languages);
+                }
+                self.offer_languages(window);
+            }
+            Later => {
+                let has_text = self.text.panel.as_mut().is_some_and(TextPanel::show_text);
+                if !has_text {
+                    self.close_panel();
+                }
+            }
+            Retry => self.start_reading(window),
+        }
+        Ok(())
+    }
+
+    fn copy_text(&mut self, window: WindowRef) -> Result<()> {
+        if let Some(panel) = self.text.panel.as_mut().filter(|panel| panel.has_text()) {
+            clipboard::write_text(window, &panel.edit.text())?;
+            panel.mark_copied();
+            self.keep_clipboard();
+        }
+        Ok(())
+    }
+
+    /// Leaving the window must not put the image over the text.
+    fn keep_clipboard(&mut self) {
+        self.copied = self.document.as_ref().map(|d| d.edits().clone());
+    }
+
+    fn reads_text(&self) -> bool {
+        let has_text = self.text.panel.as_ref().is_some_and(TextPanel::has_text);
+        self.tool == Tool::Read && has_text
+    }
+
+    fn types_in_panel(&self) -> bool {
+        let panel = self.text.panel.as_ref();
+        panel.is_some_and(|panel| panel.is_typing && panel.has_text())
+    }
+
+    fn key_in_panel(&mut self, window: WindowRef, key: Key) -> Result<()> {
+        let select = window::shift_is_down();
+        if let Key::Up | Key::Down = key {
+            return self.in_text_box(|panel, graphics, text_box, scale| {
+                panel.change_line(graphics, text_box, scale, key == Key::Down, select)
+            });
+        }
+        let Some(panel) = &mut self.text.panel else {
+            return Ok(());
+        };
+        match key {
+            Key::Escape => {
+                panel.is_typing = false;
+                return Ok(());
+            }
+            Key::Char('S') if window::ctrl_is_down() => return self.save(window),
+            _ => {}
+        }
+        if edit_with_key(&mut panel.edit, window, key)? {
+            self.keep_clipboard();
+        }
+        self.in_text_box(TextPanel::show_cursor)
     }
 
     // Text
+
+    fn typed(&mut self, unit: u16) -> Result<()> {
+        if let Some(typing) = &mut self.typing {
+            typing.edit.typed(unit);
+        } else if self.types_in_panel()
+            && let Some(panel) = &mut self.text.panel
+        {
+            panel.edit.typed(unit);
+            return self.in_text_box(TextPanel::show_cursor);
+        }
+        Ok(())
+    }
 
     fn start_typing(&mut self, typing: Typing) {
         self.selected = None;
@@ -582,34 +937,8 @@ impl State {
             Key::Down => return self.change_line(true, select),
             _ => {}
         }
-        let Some(Typing { edit, .. }) = &mut self.typing else {
-            return Ok(());
-        };
-        match key {
-            Key::Left => edit.left(select),
-            Key::Right => edit.right(select),
-            Key::Home => edit.line_start(select),
-            Key::End => edit.line_end(select),
-            Key::Delete => edit.delete(),
-            Key::Char('A') if ctrl => edit.select_all(),
-            Key::Char('Z') if ctrl && select => edit.redo(),
-            Key::Char('Z') if ctrl => edit.undo(),
-            Key::Char('Y') if ctrl => edit.redo(),
-            Key::Char('C' | 'X') if ctrl => {
-                let text = edit.selected_text();
-                if !text.is_empty() {
-                    clipboard::write_text(window, &text)?;
-                    if key == Key::Char('X') {
-                        edit.insert("");
-                    }
-                }
-            }
-            Key::Char('V') if ctrl => {
-                if let Some(text) = clipboard::read_text(window)? {
-                    edit.insert(&text);
-                }
-            }
-            _ => {}
+        if let Some(typing) = &mut self.typing {
+            edit_with_key(&mut typing.edit, window, key)?;
         }
         Ok(())
     }
@@ -619,6 +948,7 @@ impl State {
     fn key(&mut self, window: WindowRef, key: Key) -> Result<()> {
         if window::ctrl_is_down() {
             match key {
+                Key::Char('C') if self.reads_text() => return self.copy_text_and_close(window),
                 Key::Char('C') => return self.copy(window),
                 Key::Char('S') => return self.save(window),
                 Key::Char('V') => self.paste(window),
@@ -630,8 +960,12 @@ impl State {
             return Ok(());
         }
         match key {
-            Key::Escape if !matches!(self.action, Action::None) => self.action = Action::None,
+            Key::Escape if !matches!(self.action, Action::None) => {
+                self.action = Action::None;
+                self.place_image();
+            }
             Key::Escape => return self.copy_and_close(window),
+            Key::Enter if self.reads_text() => return self.copy_text_and_close(window),
             Key::Enter => return self.copy(window),
             Key::Delete => self.delete_selected(),
             Key::Char(c) if self.document.is_some() => {
@@ -700,7 +1034,7 @@ impl State {
             window.start_timer(ANIMATION_FRAME_MS);
         } else if next.is_none() {
             self.padding_motion = None;
-            window.stop_timer();
+            self.rest_timer(window);
         }
         self.place_image();
     }
@@ -720,6 +1054,13 @@ impl State {
             drop(self.write_to_clipboard(window)?);
             self.close(window);
         }
+        Ok(())
+    }
+
+    /// The same for the text, while the tool for reading it is chosen.
+    fn copy_text_and_close(&mut self, window: WindowRef) -> Result<()> {
+        self.copy_text(window)?;
+        self.close(window);
         Ok(())
     }
 
@@ -825,8 +1166,14 @@ impl State {
             }
             return Ok(());
         }
+        if self.panel_area().is_some_and(|area| area.contains(p)) {
+            return self.press_panel(window, p);
+        }
         if !layout.middle.contains(p) {
             return Ok(());
+        }
+        if let Some(panel) = &mut self.text.panel {
+            panel.is_typing = false;
         }
         let at = self.view.to_image(p);
         if let Some(typing) = &self.typing {
@@ -889,6 +1236,13 @@ impl State {
             }
             Tool::Crop => {
                 self.action = Action::Crop {
+                    start: at,
+                    area: dot,
+                };
+                return Ok(());
+            }
+            Tool::Read => {
+                self.action = Action::Read {
                     start: at,
                     area: dot,
                 };
@@ -957,7 +1311,13 @@ impl State {
         }
         let layout = self.layout();
         self.hovered = layout.hit(p).filter(|_| self.document.is_some());
-        window::set_cursor(if !layout.middle.contains(p) || self.document.is_none() {
+        let panel = self.panel_layout()?;
+        let part = panel.as_ref().and_then(|panel| panel.parts.hit(p));
+        self.text.hovered = part.map(|(area, _)| *area);
+        let text_box = panel.and_then(|panel| panel.text_box);
+        window::set_cursor(if text_box.is_some_and(|area| area.contains(p)) {
+            Cursor::Text
+        } else if !self.picture_area().contains(p) || self.document.is_none() {
             Cursor::Arrow
         } else {
             match self.tool {
@@ -989,14 +1349,25 @@ impl State {
                 changed,
             } => *changed = document.annotations()[*index].resized(*handle, to, shift),
             Action::Crop { start, area } => *area = annotation::drag_box(*start, to, shift),
+            // Not a shape, so there is no use for a square.
+            Action::Read { start, area } => *area = Rect::spanning(*start, to),
             Action::SelectText => return self.put_text_cursor(to, true),
+            Action::SelectReadText => return self.put_read_cursor(p, true),
         }
         Ok(())
     }
 
     fn release(&mut self) {
         match std::mem::replace(&mut self.action, Action::None) {
-            Action::None | Action::SelectText => {}
+            Action::None | Action::SelectText | Action::SelectReadText => {}
+            Action::Read { area, .. } => {
+                if let Some(document) = &self.document
+                    && annotation::is_dragged(area)
+                    && let Some(chosen) = area.intersect(&document.crop())
+                {
+                    self.text.chosen = Some(chosen);
+                }
+            }
             Action::Draw { new, .. } => {
                 if new.is_big_enough() {
                     self.edit(|all| all.push(new));
@@ -1092,7 +1463,7 @@ impl State {
 
         let background = self.background();
         let preview_inset = self.preview_inset();
-        canvas.clip(layout.middle);
+        canvas.clip(self.picture_area());
         let drawn = (|| {
             self.place(canvas);
             const FRAME_RADIUS: f32 = 12.0;
@@ -1120,8 +1491,14 @@ impl State {
                     for a in annotations {
                         render::draw(canvas, a)?;
                     }
-                    if let Action::Crop { area, .. } = &self.action {
-                        dim_around(canvas, document.crop(), *area)?;
+                    match &self.action {
+                        Action::Crop { area, .. } => {
+                            dim_around(canvas, document.crop(), *area, CROP_DIM)?;
+                        }
+                        Action::Read { area, .. } => {
+                            dim_around(canvas, document.crop(), *area, READ_DIM)?;
+                        }
+                        _ => self.draw_found_text(canvas)?,
                     }
                     if background.is_some() {
                         self.draw_typing(canvas)?;
@@ -1133,6 +1510,7 @@ impl State {
                 self.draw_typing(canvas)?;
             }
             canvas.place(1.0, 0.0, 0.0);
+            self.draw_read_area(canvas)?;
             self.draw_handles(canvas, annotations)
         })();
         canvas.unclip();
@@ -1166,7 +1544,42 @@ impl State {
             info: format!("{} × {}   {zoom}%", output.width(), output.height()),
             hovered: self.hovered,
         };
+        if let Some((panel, parts)) = self.text.panel.as_ref().zip(self.panel_layout()?) {
+            panel.draw(canvas, &self.graphics, &parts, self.text.hovered, theme)?;
+        }
         layout.draw(canvas, theme, &status)
+    }
+
+    /// Only a help for the eye; it is no part of the finished image.
+    fn draw_found_text(&self, canvas: &Canvas) -> Result<()> {
+        let Some(panel) = &self.text.panel else {
+            return Ok(());
+        };
+        let accent = theme::current().accent;
+        for area in &panel.found {
+            canvas.fill(*area, Color::new(accent.rgb, FOUND_TEXT_ALPHA))?;
+        }
+        Ok(())
+    }
+
+    /// Outlines the part of the image that is read. White beside the accent keeps it
+    /// visible on dark and light pictures.
+    fn draw_read_area(&self, canvas: &Canvas) -> Result<()> {
+        let chosen = self.text.chosen.filter(|_| self.text.panel.is_some());
+        let area = match &self.action {
+            Action::Read { area, .. } => Some(*area),
+            _ => chosen,
+        };
+        let Some(area) = area.map(|area| self.view.rect_to_window(area)) else {
+            return Ok(());
+        };
+        let white = scaled(1, self.scale);
+        canvas.outline(area, white as f32, WHITE)?;
+        canvas.outline(
+            area.expand(white),
+            2.0 * self.scale,
+            theme::current().accent,
+        )
     }
 
     fn place(&self, canvas: &Canvas) {
@@ -1229,6 +1642,40 @@ impl State {
     }
 }
 
+/// Returns whether it put text on the clipboard.
+fn edit_with_key(edit: &mut TextEdit, window: WindowRef, key: Key) -> Result<bool> {
+    let select = window::shift_is_down();
+    let ctrl = window::ctrl_is_down();
+    match key {
+        Key::Left => edit.left(select),
+        Key::Right => edit.right(select),
+        Key::Home => edit.line_start(select),
+        Key::End => edit.line_end(select),
+        Key::Delete => edit.delete(),
+        Key::Char('A') if ctrl => edit.select_all(),
+        Key::Char('Z') if ctrl && select => edit.redo(),
+        Key::Char('Z') if ctrl => edit.undo(),
+        Key::Char('Y') if ctrl => edit.redo(),
+        Key::Char('C' | 'X') if ctrl => {
+            let text = edit.selected_text();
+            if !text.is_empty() {
+                clipboard::write_text(window, &text)?;
+                if key == Key::Char('X') {
+                    edit.insert("");
+                }
+                return Ok(true);
+            }
+        }
+        Key::Char('V') if ctrl => {
+            if let Some(text) = clipboard::read_text(window)? {
+                edit.insert(&text);
+            }
+        }
+        _ => {}
+    }
+    Ok(false)
+}
+
 fn text_area(at: Point, text: &Text) -> Rect {
     Rect::new(at.x, at.y, at.x + text.width, at.y + text.height)
 }
@@ -1256,10 +1703,10 @@ fn drag_shape(shape: &mut Shape, start: Point, to: Point, constrain: bool) {
     }
 }
 
-/// Darkens what a crop to `keep` would remove.
-fn dim_around(canvas: &Canvas, whole: Rect, keep: Rect) -> Result<()> {
+/// Darkens everything but `keep`.
+fn dim_around(canvas: &Canvas, whole: Rect, keep: Rect, dim: Color) -> Result<()> {
     let Some(keep) = keep.intersect(&whole) else {
-        return canvas.fill(whole, CROP_DIM);
+        return canvas.fill(whole, dim);
     };
     for part in [
         Rect::new(whole.left, whole.top, whole.right, keep.top),
@@ -1267,7 +1714,7 @@ fn dim_around(canvas: &Canvas, whole: Rect, keep: Rect) -> Result<()> {
         Rect::new(whole.left, keep.top, keep.left, keep.bottom),
         Rect::new(keep.right, keep.top, whole.right, keep.bottom),
     ] {
-        canvas.fill(part, CROP_DIM)?;
+        canvas.fill(part, dim)?;
     }
     Ok(())
 }
@@ -1283,7 +1730,7 @@ mod tests {
             work_area: Rect::new(1920, -10, 3840, 1030),
             scale: 1.0,
         };
-        let area = |width, height| first_area(Some(Rect::new(0, 0, width, height)), &monitor);
+        let area = |width, height| first_area(Some(Rect::new(0, 0, width, height)), 0, &monitor);
         for (width, height) in [(5, 5), (1200, 600), (3840, 1080)] {
             let r = area(width, height);
             assert_eq!(r.intersect(&monitor.work_area), Some(r));
@@ -1333,6 +1780,7 @@ mod tests {
             action: Action::None,
             typing: None,
             hovered: None,
+            text: TextReader::default(),
             mouse_inside: true,
         };
         state.show(document);
@@ -1352,6 +1800,103 @@ mod tests {
             state.release();
             assert!(state.document.unwrap().annotations().is_empty());
         }
+    }
+
+    /// The editor of `dragging` without the drag, after it read some text.
+    fn reading() -> (State, Window) {
+        let (mut state, owner) = dragging();
+        state.action = Action::None;
+        state.selected = None;
+        state.choose_tool(Tool::Read);
+        state.refresh_text(owner.handle());
+        finish(&mut state);
+        (state, owner)
+    }
+
+    /// Ends the reading without the engine.
+    fn finish(state: &mut State) {
+        state.text.task = None;
+        let tsv = "5\t1\t1\t1\t1\t1\t10\t10\t50\t20\t95\tsecret\n";
+        let result = Ok(Reading::parse(tsv, 1, 30.0));
+        let panel = state.text.panel.as_mut().unwrap();
+        panel.finish_reading(result, Language::ALL.to_vec(), Point::default());
+    }
+
+    fn shown_text(state: &State) -> String {
+        state.text.panel.as_ref().unwrap().edit.text()
+    }
+
+    fn annotate(state: &mut State, shape: Shape) {
+        state.edit(|all| {
+            all.push(Annotation {
+                shape,
+                color: 0,
+                width: 4,
+            });
+        });
+    }
+
+    #[test]
+    fn redacting_makes_older_results_invalid() {
+        let area = Rect::new(0, 0, 100, 100);
+        let (mut state, owner) = reading();
+        let window = owner.handle();
+        annotate(&mut state, Shape::Arrow(Point::default(), area.center()));
+        state.refresh_text(window);
+        assert!(shown_text(&state) == "secret" && state.text.task.is_none());
+
+        type Change = fn(&mut State);
+        let changes: [Change; 4] = [
+            |s| {
+                annotate(
+                    s,
+                    Shape::Redact(Rect::new(0, 0, 100, 100), Redaction::Mosaic),
+                )
+            },
+            |s| s.undo_or_redo(Document::undo),
+            |s| {
+                let document = s.document.as_mut().unwrap();
+                document.edit(|edits| edits.crop = Rect::new(0, 0, 90, 90));
+            },
+            |s| s.text.chosen = Some(Rect::new(0, 0, 50, 50)),
+        ];
+        for change in changes {
+            finish(&mut state);
+            state.text.copies_result = true;
+            change(&mut state);
+            state.refresh_text(window);
+            assert_eq!(shown_text(&state), "");
+            assert!(state.text.panel.as_ref().unwrap().found.is_empty());
+            assert!(state.text.task.is_some() && !state.text.copies_result);
+        }
+    }
+
+    #[test]
+    fn copied_text_survives_leaving_the_window() {
+        let (mut state, _owner) = reading();
+        let would_copy_image =
+            |state: &State| state.document.as_ref().map(Document::edits) != state.copied.as_ref();
+        annotate(&mut state, Shape::Rect(Rect::new(0, 0, 9, 9)));
+        assert!(would_copy_image(&state));
+        state.keep_clipboard();
+        assert!(!would_copy_image(&state));
+        annotate(&mut state, Shape::Rect(Rect::new(0, 0, 19, 19)));
+        assert!(would_copy_image(&state));
+        // The image still counts as unsaved.
+        assert!(state.document.unwrap().has_unexported_edits());
+    }
+
+    #[test]
+    fn the_tool_opens_and_closes_the_panel() {
+        let (mut state, _owner) = reading();
+        let narrow = state.picture_area();
+        assert_eq!(narrow.right, state.panel_area().unwrap().left);
+        state.choose_tool(Tool::Redact);
+        state.choose_tool(Tool::Read);
+        assert!(state.text.panel.is_some());
+        state.choose_tool(Tool::Read);
+        assert!(state.text.panel.is_none() && state.tool == Tool::Select);
+        assert!(state.picture_area().width() > narrow.width());
     }
 
     /// Shows an editor with a test image until it is closed or time is up:
@@ -1380,7 +1925,8 @@ mod tests {
         let shared = Rc::new(Shared::new(owner.handle(), Default::default()));
         let graphics = Rc::new(Graphics::new().unwrap());
         let monitor = crate::platform::desktop::monitors()[0];
-        let editor = Editor::open(graphics, shared, Some(document), &monitor).unwrap();
+        let editor =
+            Editor::open(graphics, shared, Some(document), &monitor, Start::Editing).unwrap();
         owner.handle().start_timer(SHOWN.as_millis() as u32);
         let start = std::time::Instant::now();
         window::pump_until(|| editor.is_closed() || start.elapsed() >= SHOWN);

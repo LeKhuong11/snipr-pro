@@ -126,12 +126,13 @@ pub fn write_text(owner: WindowRef, text: &str) -> Result<()> {
 /// Copies text from an untouched capture. Like the capture itself, it is kept out
 /// of cloud sync.
 pub fn write_captured_text(owner: WindowRef, text: &str) -> Result<()> {
-    // Windows expects both characters at the end of a line.
-    write_unicode(owner, &text.replace('\n', "\r\n"), false)
+    write_unicode(owner, text, false)
 }
 
 fn write_unicode(owner: WindowRef, text: &str, allow_cloud: bool) -> Result<()> {
+    // Windows expects both characters at the end of a line.
     let utf16: Vec<u8> = text
+        .replace('\n', "\r\n")
         .encode_utf16()
         .chain([0])
         .flat_map(u16::to_ne_bytes)

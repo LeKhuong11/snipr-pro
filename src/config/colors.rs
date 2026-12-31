@@ -62,7 +62,11 @@ pub const THUMBNAIL_BACK: Color = Color::new(0x808080, 0.15);
 
 /// Over the part of the image that cropping removes.
 pub const CROP_DIM: Color = Color::new(0x000000, 0.5);
+/// Over the part of the image that is not read. Light, as all of it is kept.
+pub const READ_DIM: Color = Color::new(0x000000, 0.25);
 pub const TEXT_SELECTION_ALPHA: f32 = 0.35;
+/// Over the parts of the image whose text was read.
+pub const FOUND_TEXT_ALPHA: f32 = 0.17;
 /// Keeps the white swatch visible on a white bar and the black one on a dark bar.
 pub const SWATCH_EDGE: Color = Color::new(0x808080, 0.6);
 

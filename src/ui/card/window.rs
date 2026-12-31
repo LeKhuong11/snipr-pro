@@ -24,15 +24,11 @@ pub enum Timing {
     Follows(Arc<AtomicU32>),
 }
 
-/// Gives the new layout after a click that does not close the card.
-type Change<C> = Box<dyn FnMut(&C) -> Option<Result<Layout<C>>>>;
-
 struct State<C> {
     graphics: Rc<Graphics>,
     /// The app's main window, told when this card is done.
     owner: WindowRef,
     choice: Rc<RefCell<Option<C>>>,
-    change: Change<C>,
     layout: Layout<C>,
     theme: &'static Theme,
     timing: Timing,
@@ -50,15 +46,13 @@ pub struct CardWindow<C> {
 }
 
 impl<C: Clone + 'static> CardWindow<C> {
-    /// Creates the card without showing it. A click closes it, unless `change`
-    /// answers with a new layout of the same size.
+    /// Creates the card without showing it. A click closes it.
     pub fn new(
         graphics: Rc<Graphics>,
         owner: WindowRef,
         monitor: &Monitor,
         (layout, theme): (Layout<C>, &'static Theme),
         timing: Timing,
-        change: impl FnMut(&C) -> Option<Result<Layout<C>>> + 'static,
     ) -> Result<Self> {
         let area = corner(layout.window, monitor);
         let choice = Rc::new(RefCell::new(None));
@@ -71,7 +65,6 @@ impl<C: Clone + 'static> CardWindow<C> {
             graphics,
             owner,
             choice: choice.clone(),
-            change: Box::new(change),
             layout,
             theme,
             timing,
@@ -135,22 +128,11 @@ impl<C: Clone> State<C> {
                 if let Some((area, choice)) = released
                     && pressed == Some(area)
                 {
-                    self.click(window, choice);
+                    self.close(window, choice);
                 }
             }
             Event::Timer => self.time_passed(window),
             _ => {}
-        }
-    }
-
-    fn click(&mut self, window: WindowRef, choice: C) {
-        match (self.change)(&choice) {
-            None => self.close(window, choice),
-            Some(Ok(layout)) => {
-                self.layout = layout;
-                window.redraw();
-            }
-            Some(Err(_)) => self.dismiss(window),
         }
     }
 

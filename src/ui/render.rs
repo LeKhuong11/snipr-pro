@@ -96,6 +96,13 @@ pub fn redacted(image: &Image, annotations: &[Annotation]) -> Image {
     image
 }
 
+/// What may be read of `area`: only what is left of the image after its crop and
+/// redactions. Other annotations are left out, as they would hide text.
+pub fn readable(document: &Document, area: Rect) -> Option<Image> {
+    let area = document.crop().intersect(&area)?;
+    redacted(&document.image, document.annotations()).crop(area)
+}
+
 /// Shows a redaction in the editor without changing the image, which would be too
 /// slow while dragging. Exported images must use `redacted` instead.
 pub fn preview_redaction(canvas: &Canvas, mosaic: &Texture, a: &Annotation) -> Result<()> {
@@ -245,6 +252,31 @@ mod tests {
                 assert_eq!(export(0), export(1));
             }
         }
+    }
+
+    #[test]
+    fn covered_text_is_never_readable() {
+        let whole = page(0).bounds();
+        for how in [Redaction::Mosaic, Redaction::Solid] {
+            let read = |shift| readable(&annotated(page(shift), how), whole).unwrap();
+            assert_eq!(read(0), read(1));
+
+            // Nothing else that was drawn hides text.
+            let mut only_covered = Document::new(page(0), String::new());
+            only_covered.edit(|e| {
+                e.annotations.push(Annotation {
+                    shape: Shape::Redact(HIDDEN, how),
+                    color: 0xE53935,
+                    width: 4,
+                });
+            });
+            assert_eq!(read(0), readable(&only_covered, whole).unwrap());
+        }
+        let mut cropped = Document::new(page(0), String::new());
+        cropped.edit(|e| e.crop = Rect::new(0, 0, 30, 15));
+        let left = readable(&cropped, whole).unwrap();
+        assert_eq!((left.width, left.height), (30, 15));
+        assert_eq!(readable(&cropped, Rect::new(40, 20, 60, 40)), None);
     }
 
     #[test]

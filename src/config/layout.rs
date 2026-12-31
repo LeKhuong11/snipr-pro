@@ -35,18 +35,18 @@ pub mod update_card {
     pub const BAR_HEIGHT: i32 = 4;
 }
 
-/// The cards about reading text; the rest is as in `popup` and `update_card`.
-pub mod text_card {
-    pub const CARD_WIDTH: i32 = 362;
-    pub const TITLE_GAP: i32 = 6;
+/// The text beside the image in an editor; the rest is as in `update_card`.
+pub mod text_panel {
+    pub const WIDTH: i32 = 360;
     pub const ROW_HEIGHT: i32 = 26;
     pub const TICK_SIZE: i32 = 16;
     pub const TICK_GAP: i32 = 8;
-    pub const EXCERPT_PADDING: i32 = 8;
+    pub const TEXT_PADDING: i32 = 8;
 }
 
 pub mod editor {
-    pub const MIN_HEIGHT: i32 = 320;
+    /// Room for everything in the panel with the text.
+    pub const MIN_HEIGHT: i32 = 400;
     /// Around the image when it is shown whole.
     pub const MARGIN: i32 = 20;
     /// Roughly the title bar and borders, for choosing the first window size.
@@ -64,7 +64,7 @@ pub mod toolbar {
     pub const TOP_HEIGHT: i32 = 44;
     pub const BOTTOM_HEIGHT: i32 = 40;
     /// Room for every button on the top bar.
-    pub const MIN_WIDTH: i32 = 1010;
+    pub const MIN_WIDTH: i32 = 1046;
     pub const PADDING: i32 = 10;
     pub const TOOL: i32 = 34;
     pub const SWATCH: i32 = 26;

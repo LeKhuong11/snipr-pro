@@ -25,6 +25,7 @@ pub enum Tool {
     Text,
     Counter,
     Crop,
+    Read,
 }
 
 struct ToolInfo {
@@ -37,7 +38,7 @@ struct ToolInfo {
 
 const STRAIGHT: &str = "Kéo để vẽ, giữ Shift để thẳng theo góc 45°";
 
-const TOOLS: [ToolInfo; 11] = [
+const TOOLS: [ToolInfo; 12] = [
     info(
         Tool::Select,
         Icon::Select,
@@ -96,6 +97,13 @@ const TOOLS: [ToolInfo; 11] = [
         'C',
         "Cắt ảnh",
         "Kéo để chọn phần giữ lại, Ctrl+Z để lấy lại",
+    ),
+    info(
+        Tool::Read,
+        Icon::ReadText,
+        'O',
+        "Lấy chữ",
+        "Kéo một vùng để chỉ lấy chữ ở đó, Enter để copy chữ rồi đóng",
     ),
 ];
 

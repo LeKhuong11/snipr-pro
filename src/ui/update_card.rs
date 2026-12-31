@@ -148,7 +148,7 @@ impl UpdateCard {
         let theme = theme::current();
         let layout = layout(&graphics, content, monitor.scale, theme)?;
         let look = (layout, theme);
-        let window = CardWindow::new(graphics, owner, monitor, look, content.timing(), |_| None)?;
+        let window = CardWindow::new(graphics, owner, monitor, look, content.timing())?;
         Ok(Self {
             window,
             is_visible: Cell::new(false),

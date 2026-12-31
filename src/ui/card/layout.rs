@@ -64,8 +64,6 @@ pub struct Layout<C> {
     pub progress: Option<(Point, Rect)>,
     /// Boxes with or without a tick.
     pub ticks: Vec<(Rect, bool)>,
-    /// A darker area behind some of the texts.
-    pub panel: Option<Rect>,
     pub buttons: Vec<Button>,
     /// Everything that can be clicked. The cross comes last.
     pub actions: Vec<(Rect, C)>,
@@ -83,17 +81,21 @@ impl<C> Layout<C> {
         hovered: Option<Rect>,
         theme: &Theme,
     ) -> Result<()> {
+        draw_back(canvas, self.card, self.scale, theme)?;
+        self.draw_parts(canvas, percent, hovered, theme)
+    }
+
+    /// Everything but the back.
+    pub fn draw_parts(
+        &self,
+        canvas: &Canvas,
+        percent: u32,
+        hovered: Option<Rect>,
+        theme: &Theme,
+    ) -> Result<()> {
         let scale = self.scale;
-        draw_back(canvas, self.card, scale, theme)?;
         if let Some(area) = self.logo {
             draw_logo(canvas, area)?;
-        }
-        if let Some(area) = self.panel {
-            let radius = BUTTON_RADIUS * scale;
-            canvas.fill_rounded(area, radius, theme.hover)?;
-            if hovered == self.panel {
-                canvas.stroke_rounded(area, radius, scale, theme.border)?;
-            }
         }
         for (area, is_ticked) in &self.ticks {
             draw_tick(canvas, *area, *is_ticked, scale, theme)?;
@@ -162,9 +164,16 @@ impl<'a, C> Builder<'a, C> {
     /// `width` is the width of the card at 100% scaling.
     pub fn new(graphics: &'a Graphics, width: i32, scale: f32, theme: &'a Theme) -> Self {
         let px = |size| scaled(size, scale);
-        let top = px(MARGIN + PADDING);
-        let close_right = px(MARGIN + width - CLOSE_INSET);
-        let close_top = px(MARGIN + CLOSE_INSET);
+        let card = Rect::new(px(MARGIN), px(MARGIN), px(MARGIN + width), px(MARGIN));
+        Self::inside(graphics, card, scale, theme)
+    }
+
+    /// Starts at the top of `card`, which is in window pixels.
+    pub fn inside(graphics: &'a Graphics, card: Rect, scale: f32, theme: &'a Theme) -> Self {
+        let px = |size| scaled(size, scale);
+        let top = card.top + px(PADDING);
+        let close_right = card.right - px(CLOSE_INSET);
+        let close_top = card.top + px(CLOSE_INSET);
         let close = Rect::new(
             close_right - px(CLOSE_SIZE),
             close_top,
@@ -174,20 +183,19 @@ impl<'a, C> Builder<'a, C> {
         Self {
             graphics,
             theme,
-            left: px(MARGIN + PADDING),
+            left: card.left + px(PADDING),
             top,
-            right: px(MARGIN + width - PADDING),
+            right: card.right - px(PADDING),
             y: top,
             layout: Layout {
                 scale,
                 window: Rect::default(),
-                card: Rect::new(px(MARGIN), px(MARGIN), px(MARGIN + width), 0),
+                card,
                 close,
                 logo: None,
                 texts: Vec::new(),
                 progress: None,
                 ticks: Vec::new(),
-                panel: None,
                 buttons: Vec::new(),
                 actions: Vec::new(),
             },
@@ -258,7 +266,8 @@ impl<'a, C> Builder<'a, C> {
         let (margin, padding) = (self.px(MARGIN), self.px(PADDING));
         let mut layout = self.layout;
         layout.actions.push((layout.close, close));
-        layout.card.bottom = self.y.max(layout.close.bottom) + padding;
+        let content_bottom = self.y.max(layout.close.bottom) + padding;
+        layout.card.bottom = layout.card.bottom.max(content_bottom);
         layout.window = Rect::new(
             0,
             0,

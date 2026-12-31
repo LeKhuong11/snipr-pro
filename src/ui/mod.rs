@@ -9,7 +9,7 @@ pub mod popup;
 mod render;
 pub mod scroll_capture;
 pub mod shared;
-pub mod text_card;
+mod text_panel;
 mod theme;
 mod toolbar;
 pub mod update_card;

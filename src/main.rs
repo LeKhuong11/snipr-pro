@@ -17,7 +17,6 @@ mod stitch;
 mod task;
 mod temp_files;
 mod text_edit;
-mod text_reader;
 mod ui;
 mod update;
 mod view;
