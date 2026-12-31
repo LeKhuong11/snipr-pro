@@ -15,7 +15,7 @@ use crate::config::colors::{
 };
 use crate::config::layout::annotation::WIDTHS;
 use crate::config::layout::editor::*;
-use crate::config::layout::text_panel::WIDTH;
+use crate::config::layout::text_panel::{EDGE_REACH, GRIP_HEIGHT, GRIP_WIDTH, NARROWEST, WIDEST};
 use crate::config::layout::toolbar::{BOTTOM_HEIGHT, MIN_WIDTH, TOP_HEIGHT};
 use crate::document::{Background, Document, Edits};
 use crate::export;
@@ -60,7 +60,11 @@ impl Editor {
         start: Start,
     ) -> Result<Self> {
         let reads_text = start == Start::ReadingText;
-        let panel_width = if reads_text { WIDTH } else { 0 };
+        let panel_width = if reads_text {
+            shared.settings().text_width
+        } else {
+            0
+        };
         let area = first_area(document.as_ref().map(Document::crop), panel_width, monitor);
         let closed = Rc::new(Cell::new(false));
         let unexported = Rc::new(Cell::new(false));
@@ -171,6 +175,13 @@ enum Action {
     SelectText,
     /// The same in the panel with the text that was read.
     SelectReadText,
+    /// Dragging the edge of that panel.
+    ResizePanel {
+        /// How far right of the edge it was taken.
+        grab: i32,
+        /// At 100% scaling.
+        width: i32,
+    },
 }
 
 /// `None` when the engine is missing or damaged.
@@ -197,6 +208,8 @@ struct TextReader {
     /// Whether the text goes to the clipboard as soon as it is there.
     copies_result: bool,
     hovered: Option<Rect>,
+    /// Whether the mouse is on the edge that resizes the panel.
+    is_edge_hovered: bool,
 }
 
 /// A text annotation being typed.
@@ -244,7 +257,7 @@ struct State {
 impl State {
     fn on(&mut self, window: WindowRef, event: Event) {
         self.follow_window(window);
-        let hovered = (self.hovered, self.text.hovered);
+        let hovered = (self.hovered, self.text.hovered, self.text.is_edge_hovered);
         let handled = match event {
             Event::Paint => self.on_paint(window),
             Event::Resized => Ok(()),
@@ -265,6 +278,7 @@ impl State {
                 self.mouse_inside = false;
                 self.hovered = None;
                 self.text.hovered = None;
+                self.text.is_edge_hovered = false;
                 Ok(())
             }
             Event::LeftDown(p) => self.press(window, p),
@@ -299,7 +313,7 @@ impl State {
             .set(document.is_some_and(Document::has_unexported_edits));
         let is_idle_move = matches!(event, Event::MouseMove(_))
             && matches!(self.action, Action::None)
-            && (self.hovered, self.text.hovered) == hovered;
+            && (self.hovered, self.text.hovered, self.text.is_edge_hovered) == hovered;
         if event != Event::Paint && !is_idle_move {
             window.redraw();
         }
@@ -382,10 +396,35 @@ impl State {
     fn panel_area(&self) -> Option<Rect> {
         self.text.panel.as_ref()?;
         let middle = self.layout().middle;
+        let width = match self.action {
+            Action::ResizePanel { width, .. } => width,
+            _ => self.shared.settings().text_width,
+        };
         // Part of the picture always stays visible.
-        let width = scaled(WIDTH, self.scale).min(middle.width() * 2 / 3);
+        let width = scaled(width, self.scale).min(middle.width() * 2 / 3);
         let left = middle.right - width;
         Some(Rect::new(left, middle.top, middle.right, middle.bottom))
+    }
+
+    /// Where the mouse can take the panel to resize it.
+    fn panel_edge(&self) -> Option<Rect> {
+        let area = self.panel_area()?;
+        let reach = scaled(EDGE_REACH, self.scale);
+        let (left, right) = (area.left - reach, area.left + reach);
+        Some(Rect::new(left, area.top, right, area.bottom))
+    }
+
+    fn resize_panel(&mut self, x: i32) -> Result<()> {
+        let right = self.layout().middle.right;
+        if let Action::ResizePanel { grab, width } = &mut self.action {
+            let wanted = (right - (x - *grab)) as f32 / self.scale;
+            *width = (wanted.round() as i32).clamp(NARROWEST, WIDEST);
+            self.place_image();
+        }
+        // Wider lines need less scrolling.
+        self.in_text_box(|panel, graphics, text_box, scale| {
+            panel.scroll_by(graphics, text_box, scale, 0)
+        })
     }
 
     /// Where the image may be shown.
@@ -1166,6 +1205,13 @@ impl State {
             }
             return Ok(());
         }
+        if let Some(edge) = self.panel_edge().filter(|edge| edge.contains(p)) {
+            self.action = Action::ResizePanel {
+                grab: p.x - edge.center().x,
+                width: self.shared.settings().text_width,
+            };
+            return Ok(());
+        }
         if self.panel_area().is_some_and(|area| area.contains(p)) {
             return self.press_panel(window, p);
         }
@@ -1309,13 +1355,21 @@ impl State {
             self.mouse_inside = true;
             window.watch_mouse_leave();
         }
+        if let Action::ResizePanel { .. } = self.action {
+            window::set_cursor(Cursor::ResizeWe);
+            return self.resize_panel(p.x);
+        }
         let layout = self.layout();
+        self.text.is_edge_hovered = self.panel_edge().is_some_and(|edge| edge.contains(p));
         self.hovered = layout.hit(p).filter(|_| self.document.is_some());
         let panel = self.panel_layout()?;
         let part = panel.as_ref().and_then(|panel| panel.parts.hit(p));
         self.text.hovered = part.map(|(area, _)| *area);
         let text_box = panel.and_then(|panel| panel.text_box);
-        window::set_cursor(if text_box.is_some_and(|area| area.contains(p)) {
+        let is_idle = matches!(self.action, Action::None);
+        window::set_cursor(if is_idle && self.text.is_edge_hovered {
+            Cursor::ResizeWe
+        } else if text_box.is_some_and(|area| area.contains(p)) {
             Cursor::Text
         } else if !self.picture_area().contains(p) || self.document.is_none() {
             Cursor::Arrow
@@ -1353,6 +1407,7 @@ impl State {
             Action::Read { start, area } => *area = Rect::spanning(*start, to),
             Action::SelectText => return self.put_text_cursor(to, true),
             Action::SelectReadText => return self.put_read_cursor(p, true),
+            Action::ResizePanel { .. } => {}
         }
         Ok(())
     }
@@ -1360,6 +1415,9 @@ impl State {
     fn release(&mut self) {
         match std::mem::replace(&mut self.action, Action::None) {
             Action::None | Action::SelectText | Action::SelectReadText => {}
+            Action::ResizePanel { width, .. } => {
+                self.shared.change_settings(|s| s.text_width = width);
+            }
             Action::Read { area, .. } => {
                 if let Some(document) = &self.document
                     && annotation::is_dragged(area)
@@ -1546,6 +1604,7 @@ impl State {
         };
         if let Some((panel, parts)) = self.text.panel.as_ref().zip(self.panel_layout()?) {
             panel.draw(canvas, &self.graphics, &parts, self.text.hovered, theme)?;
+            self.draw_grip(canvas, parts.parts.card)?;
         }
         layout.draw(canvas, theme, &status)
     }
@@ -1580,6 +1639,21 @@ impl State {
             2.0 * self.scale,
             theme::current().accent,
         )
+    }
+
+    /// Shows that the edge of the panel can be dragged.
+    fn draw_grip(&self, canvas: &Canvas, panel: Rect) -> Result<()> {
+        let theme = theme::current();
+        let is_used =
+            self.text.is_edge_hovered || matches!(self.action, Action::ResizePanel { .. });
+        let color = if is_used { theme.accent } else { theme.muted };
+        let (width, height) = (
+            scaled(GRIP_WIDTH, self.scale),
+            scaled(GRIP_HEIGHT, self.scale),
+        );
+        let (left, top) = (panel.left - width / 2, panel.center().y - height / 2);
+        let grip = Rect::new(left, top, left + width, top + height);
+        canvas.fill_rounded(grip, width as f32 / 2.0, color)
     }
 
     fn place(&self, canvas: &Canvas) {
@@ -1869,6 +1943,41 @@ mod tests {
             assert!(state.text.panel.as_ref().unwrap().found.is_empty());
             assert!(state.text.task.is_some() && !state.text.copies_result);
         }
+    }
+
+    #[test]
+    fn dragging_its_edge_resizes_the_panel() {
+        let _file = crate::settings::TEST_FILE.lock().unwrap();
+        let (mut state, owner) = reading();
+        let window = owner.handle();
+        state.size = (2000, 700);
+        let edge = state.panel_edge().unwrap().center();
+        let width = |state: &State| state.panel_area().unwrap().width();
+        let before = width(&state);
+        let drag = |state: &mut State, by: i32| {
+            let to = Point {
+                x: edge.x + by,
+                y: edge.y,
+            };
+            state.mouse_move(window, to).unwrap();
+        };
+
+        state.press(window, edge).unwrap();
+        drag(&mut state, -150);
+        assert_eq!(width(&state), before + 150);
+        assert_eq!(state.picture_area().right, state.panel_area().unwrap().left);
+        drag(&mut state, 5000);
+        assert_eq!(width(&state), NARROWEST);
+        drag(&mut state, -5000);
+        assert_eq!(width(&state), WIDEST);
+        drag(&mut state, -100);
+        state.release();
+        assert_eq!(width(&state), before + 100);
+        assert_eq!(state.shared.settings().text_width, before + 100);
+
+        // A narrow window still shows some of the picture.
+        state.size = (600, 700);
+        assert_eq!(width(&state), 400);
     }
 
     #[test]

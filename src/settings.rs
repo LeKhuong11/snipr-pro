@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use crate::config::layout::text_panel::{NARROWEST, WIDEST, WIDTH};
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
     /// Index of the chosen color and stroke width.
@@ -13,6 +15,8 @@ pub struct Settings {
     pub print_screen: bool,
     /// Whether to tell the user about newer versions.
     pub check_updates: bool,
+    /// Of the panel with the text that was read, at 100% scaling.
+    pub text_width: i32,
 }
 
 impl Default for Settings {
@@ -23,6 +27,7 @@ impl Default for Settings {
             solid: false,
             print_screen: true,
             check_updates: false,
+            text_width: WIDTH,
         }
     }
 }
@@ -44,19 +49,30 @@ impl Settings {
                 "solid" => read(&mut settings.solid, value),
                 "print_screen" => read(&mut settings.print_screen, value),
                 "check_updates" => read(&mut settings.check_updates, value),
+                "text_width" => read(&mut settings.text_width, value),
                 _ => {}
             }
         }
+        settings.text_width = settings.text_width.clamp(NARROWEST, WIDEST);
         settings
     }
 
     fn to_text(self) -> String {
         format!(
-            "color={}\nwidth={}\nsolid={}\nprint_screen={}\ncheck_updates={}\n",
-            self.color, self.width, self.solid, self.print_screen, self.check_updates
+            "color={}\nwidth={}\nsolid={}\nprint_screen={}\ncheck_updates={}\ntext_width={}\n",
+            self.color,
+            self.width,
+            self.solid,
+            self.print_screen,
+            self.check_updates,
+            self.text_width
         )
     }
 }
+
+/// Held by tests that save, as they share one file.
+#[cfg(test)]
+pub static TEST_FILE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn path() -> Option<PathBuf> {
     let folder = if cfg!(test) {
@@ -93,10 +109,12 @@ mod tests {
         solid: true,
         print_screen: false,
         check_updates: true,
+        text_width: 500,
     };
 
     #[test]
     fn settings_survive_a_restart() {
+        let _file = TEST_FILE.lock().unwrap();
         save(CHANGED);
         assert_eq!(load(), CHANGED);
         std::fs::remove_file(path().unwrap()).unwrap();
@@ -113,6 +131,13 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(Settings::parse(text), expected);
+    }
+
+    #[test]
+    fn the_text_never_becomes_too_narrow_or_wide() {
+        let width = |text: &str| Settings::parse(text).text_width;
+        assert_eq!(width("text_width=-5"), NARROWEST);
+        assert_eq!(width("text_width=2147483647"), WIDEST);
     }
 
     #[test]

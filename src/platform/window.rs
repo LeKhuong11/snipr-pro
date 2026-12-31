@@ -119,6 +119,7 @@ pub enum Cursor {
     Move,
     ResizeNwSe,
     ResizeNeSw,
+    ResizeWe,
 }
 
 struct Shared {
@@ -533,6 +534,7 @@ pub fn set_cursor(cursor: Cursor) {
         Cursor::Move => Some(IDC_SIZEALL),
         Cursor::ResizeNwSe => Some(IDC_SIZENWSE),
         Cursor::ResizeNeSw => Some(IDC_SIZENESW),
+        Cursor::ResizeWe => Some(IDC_SIZEWE),
     };
     // SAFETY: system cursors are shared and never freed.
     unsafe { SetCursor(name.and_then(|name| LoadCursorW(None, name).ok())) };

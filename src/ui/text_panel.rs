@@ -679,7 +679,7 @@ mod tests {
         )
         .middle;
         Rect::new(
-            middle.right - px(WIDTH),
+            middle.right - px(NARROWEST),
             middle.top,
             middle.right,
             middle.bottom,

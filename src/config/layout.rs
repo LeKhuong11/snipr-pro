@@ -38,6 +38,13 @@ pub mod update_card {
 /// The text beside the image in an editor; the rest is as in `update_card`.
 pub mod text_panel {
     pub const WIDTH: i32 = 360;
+    /// Just enough for the buttons.
+    pub const NARROWEST: i32 = 290;
+    pub const WIDEST: i32 = 1200;
+    /// How far off a click on the edge that resizes it may be.
+    pub const EDGE_REACH: i32 = 5;
+    pub const GRIP_WIDTH: i32 = 4;
+    pub const GRIP_HEIGHT: i32 = 36;
     pub const ROW_HEIGHT: i32 = 26;
     pub const TICK_SIZE: i32 = 16;
     pub const TICK_GAP: i32 = 8;
