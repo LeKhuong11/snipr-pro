@@ -22,6 +22,7 @@ pub mod popup {
 
 /// The card about a new version; the rest is as in `popup`.
 pub mod update_card {
+    pub const CARD_WIDTH: i32 = 320;
     pub const PADDING: i32 = 14;
     pub const LOGO_SIZE: i32 = 32;
     pub const LOGO_GAP: i32 = 10;
@@ -32,6 +33,16 @@ pub mod update_card {
     pub const BULLET_INDENT: i32 = 14;
     pub const BUTTON_PADDING: i32 = 12;
     pub const BAR_HEIGHT: i32 = 4;
+}
+
+/// The cards about reading text; the rest is as in `popup` and `update_card`.
+pub mod text_card {
+    pub const CARD_WIDTH: i32 = 362;
+    pub const TITLE_GAP: i32 = 6;
+    pub const ROW_HEIGHT: i32 = 26;
+    pub const TICK_SIZE: i32 = 16;
+    pub const TICK_GAP: i32 = 8;
+    pub const EXCERPT_PADDING: i32 = 8;
 }
 
 pub mod editor {

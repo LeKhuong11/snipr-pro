@@ -6,7 +6,9 @@ use std::time::Duration;
 pub const UPDATE_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
 pub const POPUP_VISIBLE_MS: u32 = 6000;
-/// Time between looks at how much of a new version is downloaded.
+/// Longer than the popup of a picture, as there is text to check.
+pub const TEXT_CARD_VISIBLE_MS: u32 = 12_000;
+/// Time between looks at how much of a download is done.
 pub const PROGRESS_REDRAW_MS: u32 = 100;
 /// Frames to finish a swipe.
 pub const POPUP_SLIDE_FRAMES: i32 = 8;
