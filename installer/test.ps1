@@ -63,8 +63,12 @@ Start-Sleep 3
 Assert (-not $app.HasExited) 'the updated app runs'
 Assert (@(Get-Listed)[0].DisplayVersion -ceq $installed) 'Windows Settings shows the version after an update'
 
+$ocr = "$env:LOCALAPPDATA\snipr-pro\ocr"
+New-Item -ItemType Directory -Force $ocr | Out-Null
+Set-Content "$ocr\tesseract.exe" "test engine"
 & "$PSScriptRoot\build.ps1" -Version '99.0.0' | Out-Null
 Invoke-Msi '/i', "`"$msi`""
+Assert ((Get-Content "$ocr\tesseract.exe") -ceq "test engine") 'an upgrade preserves OCR data'
 Assert ($app.WaitForExit(1000)) 'an upgrade closes the running app'
 Assert (Test-Path $exe) 'the exe is there after an upgrade'
 $listed = @(Get-Listed)
@@ -82,6 +86,7 @@ Copy-Item $exe "$exe.old"
 # The way Windows Settings removes it, but without its questions.
 $file, $arguments = @(Get-Listed)[0].QuietUninstallString -split ' ', 2
 $removal = Start-Process $file $arguments -PassThru -Wait
+Assert (-not (Test-Path $ocr)) 'uninstall removes OCR data'
 Assert ($removal.ExitCode -eq 0) 'Windows Settings can remove it'
 Assert (@(Get-Listed).Count -eq 0) 'removing it leaves nothing in Windows Settings'
 Assert (-not (Test-Path $folder)) 'removing it leaves no folder'

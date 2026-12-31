@@ -167,7 +167,7 @@ App chụp màn hình cho Windows, viết bằng Rust, siêu nhẹ, đẹp, mở
 
 - **Hỗ trợ:** Windows 10 và 11. Giả định bạn dùng trước, chia sẻ sau nếu cần. Bộ cài MSI cài cho từng người dùng, không cần quyền admin, có ô khởi động cùng Windows tick sẵn.
 - **Không làm [Bạn]:** chụp lại vùng vừa rồi, quay video, Khung, spotlight, hẹn giờ, lịch sử lưu trên ổ đĩa.
-- **Chưa làm [Bạn]:** copy chữ trong ảnh (OCR). Trên máy hiện tại, bộ nhận dạng có sẵn của Windows chỉ đọc được tiếng Anh. Sau này thêm được dưới dạng một nút trong cửa sổ sửa.
+- **Lấy chữ:** chọn khi chụp hoặc trong cửa sổ sửa. Xem [thiết kế OCR](2026-12-30-copy-text-design.md).
 - **Không làm [Đề xuất]:** upload cloud, ghép nhiều ảnh thành một.
 
 ## 8. Tiêu chí hoàn thành

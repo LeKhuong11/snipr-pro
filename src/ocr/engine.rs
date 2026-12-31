@@ -484,6 +484,14 @@ mod tests {
         process::init_com();
         let folder = std::env::var_os("SNIPR_OCR_DIR").expect("SNIPR_OCR_DIR is not set");
         let folder = Path::new(&folder);
+        if std::env::var_os("SNIPR_TEST_DOWNLOAD_RELEASED_OCR").is_some() {
+            crate::ocr::files::install(
+                folder,
+                &Language::ALL,
+                &std::sync::atomic::AtomicU32::new(0),
+            )
+            .expect("download the released OCR files");
+        }
         let (mut report, mut problems, mut misread) = (Vec::new(), Vec::new(), Vec::new());
 
         for languages in [

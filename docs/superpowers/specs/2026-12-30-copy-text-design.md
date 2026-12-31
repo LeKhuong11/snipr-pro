@@ -26,7 +26,7 @@ Chế độ này chỉ copy chữ, không copy ảnh. Đóng cửa sổ thì ả
 
 ### 2.2 Từ popup của chụp thường **[Bạn]**
 
-Popup có thêm nút **Lấy chữ** cạnh **Lưu** và **Ghim**. Bấm vào thì popup đóng, cửa sổ sửa mở như ở mục 2.1, và chữ thay cho ảnh trong clipboard. Popup rộng thêm từ 320 lên 362 px để đủ ba nút.
+Bấm ảnh nhỏ trên popup để mở cửa sổ sửa, rồi chọn **Lấy chữ**. Popup có hai nút **Lưu** và **Ghim**.
 
 ### 2.3 Trong cửa sổ sửa ảnh **[Bạn]**
 

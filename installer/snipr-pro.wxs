@@ -49,6 +49,8 @@
           <RegistryValue Name="NoModify" Type="integer" Value="1" />
           <RegistryValue Name="NoRepair" Type="integer" Value="1" />
         </RegistryKey>
+        <RemoveFile Id="OcrFiles" Property="OcrRemovalDir" Name="*.*" On="uninstall" />
+        <RemoveFolder Id="OcrFolder" Property="OcrRemovalDir" On="uninstall" />
         <!-- Left behind when the app updates itself. -->
         <RemoveFile Id="OldExe" Name="snipr-pro.exe.old" On="uninstall" />
         <RemoveFile Id="NewExe" Name="snipr-pro.exe.new" On="uninstall" />
@@ -80,6 +82,9 @@
                  Value="&quot;[System64Folder]reg.exe&quot; delete &quot;HKCU\$(var.RunKey)&quot; /v &quot;Snipr Pro&quot; /f" />
     <CustomAction Id="RemoveAutostart" BinaryKey="WixCA" DllEntry="WixQuietExec64" Execute="immediate" Return="ignore" />
     <CustomAction Id="LaunchApp" FileKey="AppExe" ExeCommand="" Execute="immediate" Return="asyncNoWait" />
+
+    <SetProperty Id="OcrRemovalDir" After="InstallValidate" Sequence="execute"
+                 Value="[LocalAppDataFolder]snipr-pro\ocr">REMOVE = "ALL" AND NOT UPGRADINGPRODUCTCODE</SetProperty>
 
     <InstallUISequence>
       <Custom Action="SuggestAutostart" After="AppSearch">NOT AUTOSTART AND (STARTSWITHWINDOWS OR NOT INSTALLEDBEFORE)</Custom>
