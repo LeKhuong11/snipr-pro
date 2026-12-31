@@ -5,21 +5,18 @@ use std::iter;
 use std::path::Path;
 use std::slice;
 use std::thread;
-use std::time::Duration;
 
 use super::Language;
 use super::pieces::{self, Grey};
 use super::prepare::{Prepared, is_too_large, prepare, prepare_grey, to_grey};
 use super::reading::{PieceText, Reading, are_japanese, is_mostly_japanese};
+use crate::config::behavior::{READING_TIMEOUT, SHEETS_AT_ONCE};
 use crate::geometry::Rect;
 use crate::image::Image;
 use crate::platform::sandbox;
 use crate::task::IsWanted;
 
 const EXE: &str = "tesseract.exe";
-const TIMEOUT: Duration = Duration::from_secs(30);
-/// Large pictures take several. Each may run Tesseract twice at the same time.
-const SHEETS_AT_ONCE: usize = 3;
 /// With more short pieces than this, as in tables, several share a longer line, so
 /// that it is not read for each of them. Signs in code are read better alone.
 const MANY_SHORT: usize = 100;
@@ -253,8 +250,13 @@ fn run(folder: &Path, prepared: &Prepared, languages: &[Language]) -> Result<Str
         "tessedit_create_tsv=1",
     ]
     .map(OsStr::new);
-    let output = sandbox::run(&folder.join(EXE), &arguments, prepared.bmp.clone(), TIMEOUT)
-        .map_err(|_| Failure::Engine)?;
+    let output = sandbox::run(
+        &folder.join(EXE),
+        &arguments,
+        prepared.bmp.clone(),
+        READING_TIMEOUT,
+    )
+    .map_err(|_| Failure::Engine)?;
     Ok(String::from_utf8_lossy(&output).into_owned())
 }
 

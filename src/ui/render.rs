@@ -2,30 +2,17 @@
 //! the user sees is what they get.
 
 use crate::annotation::{Annotation, Redaction, Shape};
-use crate::config::colors::{COUNTER_DARK, COUNTER_LIGHT, HIGHLIGHT_ALPHA};
+use crate::config::colors::{
+    BACKGROUNDS, COUNTER_DARK, COUNTER_LIGHT, COUNTER_LIGHT_UP_TO, HIGHLIGHT_ALPHA,
+};
 use crate::config::layout::annotation::*;
+use crate::config::layout::background::IMAGE_RADIUS;
 use crate::document::{Background, Document};
 use crate::geometry::{Point, Rect};
 use crate::image::Image;
 use crate::platform::Result;
 use crate::platform::d2d::{Canvas, Color, Graphics, Texture};
 use crate::redact;
-
-pub const BACKGROUNDS: [(&str, &[(f32, u32)]); 7] = [
-    (
-        "Sương xanh",
-        &[(0.0, 0xDCE8FC), (0.5, 0xC4D7F7), (1.0, 0xE0ECFF)],
-    ),
-    ("Oải hương", &[(0.0, 0xE9DEFA), (1.0, 0xD5E4FB)]),
-    ("Bạc hà", &[(0.0, 0xD8F3DC), (1.0, 0xCDEAE8)]),
-    (
-        "Hồng phấn",
-        &[(0.0, 0xFDE2E4), (0.55, 0xFAD2E1), (1.0, 0xEBE4F5)],
-    ),
-    ("Hoàng hôn nhẹ", &[(0.0, 0xFFECD2), (1.0, 0xFCB69F)]),
-    ("Cát ấm", &[(0.0, 0xF5F0EA), (1.0, 0xE3D5CA)]),
-    ("Xám tối giản", &[(0.0, 0x334155), (1.0, 0x1E293B)]),
-];
 
 /// The image as others may see it: one flat, cropped picture without layers,
 /// history or anything of what was below a redaction.
@@ -74,7 +61,7 @@ pub fn draw_background(
             BACKGROUNDS[background.palette].1,
         )?;
         if background.rounded {
-            return canvas.with_rounded_clip(crop, 10.0, draw_content);
+            return canvas.with_rounded_clip(crop, IMAGE_RADIUS, draw_content);
         }
     }
     canvas.clip(crop);
@@ -136,7 +123,7 @@ pub fn draw(canvas: &Canvas, a: &Annotation) -> Result<()> {
         Shape::Counter(center, number) => {
             canvas.fill_ellipse(a.bounds(), color)?;
             let radius = a.counter_radius() as f32;
-            let text = canvas.text(&number.to_string(), radius * 1.2)?;
+            let text = canvas.text(&number.to_string(), radius * COUNTER_FONT)?;
             let at = Point {
                 x: center.x - text.width / 2,
                 y: center.y - text.height / 2,
@@ -177,7 +164,7 @@ fn draw_arrow(canvas: &Canvas, from: Point, to: Point, width: f32, color: Color)
 fn readable_on(rgb: u32) -> Color {
     let [b, g, r, _] = rgb.to_le_bytes().map(u32::from);
     let brightness = (r * 299 + g * 587 + b * 114) / 1000;
-    let rgb = if brightness > 160 {
+    let rgb = if brightness > COUNTER_LIGHT_UP_TO {
         COUNTER_DARK
     } else {
         COUNTER_LIGHT

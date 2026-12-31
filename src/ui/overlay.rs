@@ -6,8 +6,12 @@ use std::rc::Rc;
 use super::icons::{self, Icon};
 use super::scaled;
 use crate::config::behavior::{SCROLL_MIN_HEIGHT_PERCENT, SCROLL_RECOMMENDED_HEIGHT_PERCENT};
-use crate::config::colors::{DARK, OVERLAY_ACCENT, OVERLAY_DIM, OVERLAY_LABEL, WHITE};
+use crate::config::colors::{
+    DARK, EYEDROPPER_SHADOW, OVERLAY_ACCENT, OVERLAY_BORDER, OVERLAY_CHOSEN, OVERLAY_DIM,
+    OVERLAY_HOVER, OVERLAY_LABEL, OVERLAY_MUTED, PICKED_COLOR_EDGE, WHITE,
+};
 use crate::config::layout::overlay::*;
+use crate::config::layout::{color_card as card, overlay_bar as bar};
 use crate::geometry::{Point, Rect};
 use crate::image::Image;
 use crate::platform::Result;
@@ -402,26 +406,26 @@ impl State {
         };
         let px = |n| scaled(n, scale);
         let icon = Rect::new(
-            cursor.x - px(3),
-            cursor.y - px(17),
-            cursor.x + px(17),
-            cursor.y + px(3),
+            cursor.x - px(card::ICON_BEYOND),
+            cursor.y - px(card::ICON_REACH),
+            cursor.x + px(card::ICON_REACH),
+            cursor.y + px(card::ICON_BEYOND),
         );
         icons::draw(
             canvas,
             Icon::Eyedropper,
             icon.offset(1, 1),
-            Color::new(0x000000, 1.0),
+            EYEDROPPER_SHADOW,
         )?;
         icons::draw(canvas, Icon::Eyedropper, icon, WHITE)?;
-        let hex = canvas.text(&format!("#{r:02X}{g:02X}{b:02X}"), 14.0 * scale)?;
-        let rgb = canvas.text(&format!("RGB {r}, {g}, {b}"), 11.0 * scale)?;
-        let pad = px(8);
-        let side = px(26);
+        let hex = canvas.text(&format!("#{r:02X}{g:02X}{b:02X}"), card::HEX_FONT * scale)?;
+        let rgb = canvas.text(&format!("RGB {r}, {g}, {b}"), card::RGB_FONT * scale)?;
+        let pad = px(card::PADDING);
+        let side = px(card::SWATCH);
         let width = pad * 3 + side + hex.width.max(rgb.width);
         let height = pad * 2 + side.max(hex.height + rgb.height);
-        let area = color_card(cursor, visible, width, height, px(16));
-        canvas.fill_rounded(area, 8.0 * scale, OVERLAY_LABEL)?;
+        let area = color_card(cursor, visible, width, height, px(card::DISTANCE));
+        canvas.fill_rounded(area, card::RADIUS * scale, OVERLAY_LABEL)?;
         let swatch = Rect::new(
             area.left + pad,
             area.top + pad,
@@ -430,10 +434,10 @@ impl State {
         );
         canvas.fill_rounded(
             swatch,
-            4.0 * scale,
+            card::SWATCH_RADIUS * scale,
             Color::new(u32::from_be_bytes([0, r, g, b]), 1.0),
         )?;
-        canvas.stroke_rounded(swatch, 4.0 * scale, 1.0, Color::new(0xFFFFFF, 0.35))?;
+        canvas.stroke_rounded(swatch, card::SWATCH_RADIUS * scale, 1.0, PICKED_COLOR_EDGE)?;
         let x = swatch.right + pad;
         canvas.draw_text(
             &hex,
@@ -449,7 +453,7 @@ impl State {
                 x,
                 y: area.top + pad + hex.height,
             },
-            Color::new(0xC4D0E2, 1.0),
+            OVERLAY_MUTED,
         )
     }
 }
@@ -494,18 +498,18 @@ impl Toolbar {
         let scale = monitor.scale;
         let px = |n| scaled(n, scale);
         let tools = [
-            (Tool::Mode(Mode::Capture), px(86)),
-            (Tool::Mode(Mode::Scroll), px(116)),
-            (Tool::Mode(Mode::Text), px(100)),
-            (Tool::Mode(Mode::Color), px(104)),
-            (Tool::Close, px(32)),
+            (Tool::Mode(Mode::Capture), px(bar::CAPTURE_WIDTH)),
+            (Tool::Mode(Mode::Scroll), px(bar::SCROLL_WIDTH)),
+            (Tool::Mode(Mode::Text), px(bar::TEXT_WIDTH)),
+            (Tool::Mode(Mode::Color), px(bar::COLOR_WIDTH)),
+            (Tool::Close, px(bar::CLOSE_WIDTH)),
         ];
-        let pad = px(5);
+        let pad = px(bar::PADDING);
         let width =
             tools.iter().map(|(_, width)| width).sum::<i32>() + pad * (tools.len() as i32 + 1);
         let left = monitor.area.center().x - width / 2;
-        let top = monitor.work_area.top + px(12);
-        let height = px(34);
+        let top = monitor.work_area.top + px(bar::TOP);
+        let height = px(bar::BUTTON_HEIGHT);
         let area = Rect::new(left, top, left + width, top + height + pad * 2);
         let mut x = left + pad;
         let buttons = tools.map(|(tool, width)| {
@@ -529,15 +533,15 @@ impl Toolbar {
     fn draw(&self, canvas: &Canvas, cursor: Point, mode: Mode) -> Result<()> {
         let scale = self.scale;
         let px = |n| scaled(n, scale);
-        canvas.fill_rounded(self.area, 11.0 * scale, OVERLAY_LABEL)?;
-        canvas.stroke_rounded(self.area, 11.0 * scale, 1.0, Color::new(0x94A8C5, 0.6))?;
-        let radius = 7.0 * scale;
+        canvas.fill_rounded(self.area, bar::RADIUS * scale, OVERLAY_LABEL)?;
+        canvas.stroke_rounded(self.area, bar::RADIUS * scale, 1.0, OVERLAY_BORDER)?;
+        let radius = bar::BUTTON_RADIUS * scale;
         for (tool, area) in self.buttons {
             if tool == Tool::Mode(mode) {
-                canvas.fill_rounded(area, radius, Color::new(0x254575, 1.0))?;
-                canvas.stroke_rounded(area, radius, 1.5 * scale, OVERLAY_ACCENT)?;
+                canvas.fill_rounded(area, radius, OVERLAY_CHOSEN)?;
+                canvas.stroke_rounded(area, radius, bar::BUTTON_STROKE * scale, OVERLAY_ACCENT)?;
             } else if area.contains(cursor) {
-                canvas.fill_rounded(area, radius, Color::new(0x354153, 1.0))?;
+                canvas.fill_rounded(area, radius, OVERLAY_HOVER)?;
             }
             let (icon, label) = match tool {
                 Tool::Mode(Mode::Capture) => (Icon::Camera, Some("Chụp")),
@@ -547,10 +551,10 @@ impl Toolbar {
                 Tool::Close => (Icon::Close, None),
             };
             let label = label
-                .map(|label| canvas.text(label, 13.0 * scale))
+                .map(|label| canvas.text(label, bar::FONT_SIZE * scale))
                 .transpose()?;
-            let size = px(18);
-            let gap = px(6);
+            let size = px(bar::ICON_SIZE);
+            let gap = px(bar::ICON_GAP);
             let label_width = label.as_ref().map_or(0, |text| gap + text.width);
             let left = area.center().x - (size + label_width) / 2;
             let top = area.center().y - size / 2;

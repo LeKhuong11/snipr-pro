@@ -4,11 +4,10 @@ use std::collections::{HashMap, VecDeque};
 use std::hash::{DefaultHasher, Hasher};
 use std::ops::Range;
 
+use crate::config::behavior::{STITCH_MAX_BYTES, STITCH_MAX_HEIGHT};
 use crate::geometry::Rect;
 use crate::image::{BYTES_PER_PIXEL, Image};
 
-const MAX_HEIGHT: i32 = 8192;
-const MAX_BYTES: usize = 96 * 1024 * 1024;
 const MIN_MATCH: usize = 12;
 const MAX_ANCHOR_REPEATS: usize = 4;
 const MAX_CANDIDATES: usize = 12;
@@ -50,9 +49,9 @@ struct Checkpoint {
 impl Stitch {
     pub fn supports(area: Rect) -> bool {
         area.height() >= MIN_MATCH as i32 * 2
-            && area.height() <= MAX_HEIGHT
+            && area.height() <= STITCH_MAX_HEIGHT
             && area.width() >= 16
-            && area.width() as usize * area.height() as usize * BYTES_PER_PIXEL <= MAX_BYTES
+            && area.width() as usize * area.height() as usize * BYTES_PER_PIXEL <= STITCH_MAX_BYTES
     }
 
     pub fn new(image: Image) -> Self {
@@ -114,8 +113,8 @@ impl Stitch {
         let stride = frame.stride();
         let extra = offset * stride;
         let height = self.image.height + offset as i32;
-        if height > MAX_HEIGHT
-            || self.image.pixels.len() + extra > MAX_BYTES
+        if height > STITCH_MAX_HEIGHT
+            || self.image.pixels.len() + extra > STITCH_MAX_BYTES
             || self.image.pixels.try_reserve(extra).is_err()
         {
             return Added::Limit;

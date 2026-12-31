@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use crate::annotation::{Annotation, Shape};
 use crate::config::behavior::READ_TEXTS_LIMIT;
+use crate::config::layout::background::PADDING;
 use crate::geometry::{Point, Rect};
 use crate::image::Image;
 use crate::ocr::Language;
@@ -17,10 +18,8 @@ pub struct Background {
 }
 
 impl Background {
-    pub const PADDING: [i32; 3] = [16, 28, 44];
-
     pub fn inset(self) -> i32 {
-        Self::PADDING[self.padding]
+        PADDING[self.padding]
     }
 }
 

@@ -21,9 +21,8 @@ use windows::Win32::System::JobObjects::*;
 use windows::Win32::System::Threading::*;
 use windows::core::{Error, HSTRING, PCWSTR, PWSTR, Result};
 
-/// Far more than the text of any picture.
-const MAX_OUTPUT: u64 = 32 * 1024 * 1024;
-const MAX_MEMORY: usize = 2 * 1024 * 1024 * 1024;
+use crate::config::behavior::{SANDBOX_MAX_MEMORY, SANDBOX_MAX_OUTPUT};
+
 /// `SE_GROUP_INTEGRITY`, whose module is not worth another feature.
 const INTEGRITY_GROUP: u32 = 0x20;
 
@@ -50,7 +49,9 @@ pub fn run(exe: &Path, arguments: &[&OsStr], input: Vec<u8>, timeout: Duration) 
     });
     let reader = thread::spawn(move || {
         let mut output = Vec::new();
-        let result = from_child.take(MAX_OUTPUT + 1).read_to_end(&mut output);
+        let result = from_child
+            .take(SANDBOX_MAX_OUTPUT + 1)
+            .read_to_end(&mut output);
         result.map(|_| output)
     });
 
@@ -71,7 +72,7 @@ pub fn run(exe: &Path, arguments: &[&OsStr], input: Vec<u8>, timeout: Duration) 
     if code != 0 {
         return Err(failure("The program reported a failure."));
     }
-    if output.len() as u64 > MAX_OUTPUT {
+    if output.len() as u64 > SANDBOX_MAX_OUTPUT {
         return Err(failure("The program printed too much."));
     }
     Ok(output)
@@ -92,7 +93,7 @@ fn create_job() -> Result<OwnedHandle> {
         | JOB_OBJECT_LIMIT_ACTIVE_PROCESS
         | JOB_OBJECT_LIMIT_PROCESS_MEMORY;
     limits.BasicLimitInformation.ActiveProcessLimit = 1;
-    limits.ProcessMemoryLimit = MAX_MEMORY;
+    limits.ProcessMemoryLimit = SANDBOX_MAX_MEMORY;
     // SAFETY: the new handle gets one owner, and `limits` matches the class and size.
     unsafe {
         let job = OwnedHandle::from_raw_handle(CreateJobObjectW(None, PCWSTR::null())?.0);

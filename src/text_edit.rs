@@ -2,12 +2,13 @@
 
 use std::ops::Range;
 
+use crate::config::behavior::TYPING_UNDO_LIMIT;
+
 const BACKSPACE: u16 = 8;
 const ENTER: u16 = 13;
 const FIRST_PRINTABLE: u16 = 32;
 /// Sent by Ctrl+Backspace.
 const DELETE_CHARACTER: u16 = 127;
-const MAX_STEPS: usize = 100;
 
 /// The text and the selection at one moment.
 struct Step {
@@ -124,7 +125,7 @@ impl TextEdit {
 
     /// Call before every change that can be undone on its own.
     fn remember(&mut self) {
-        if self.undo.len() == MAX_STEPS {
+        if self.undo.len() == TYPING_UNDO_LIMIT {
             self.undo.remove(0);
         }
         self.undo.push(self.step());
@@ -364,10 +365,10 @@ mod tests {
     #[test]
     fn only_the_last_steps_are_kept() {
         let mut edit = TextEdit::new("");
-        for _ in 0..MAX_STEPS + 5 {
+        for _ in 0..TYPING_UNDO_LIMIT + 5 {
             edit.insert("a");
         }
-        for _ in 0..MAX_STEPS + 5 {
+        for _ in 0..TYPING_UNDO_LIMIT + 5 {
             edit.undo();
         }
         assert_eq!(edit.text(), "aaaaa");

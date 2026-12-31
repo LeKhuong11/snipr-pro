@@ -2,18 +2,21 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use super::shared::{Request, Shared};
 use super::text_panel::{self, Content, PanelLayout, TextPanel, language_choices};
 use super::toolbar::{Button, Layout, Status, Tool};
 use super::{render, scaled, theme};
 use crate::annotation::{self, Annotation, Redaction, Shape};
-use crate::config::behavior::{EDITOR_SCROLL_STEP, PROGRESS_REDRAW_MS};
+use crate::config::behavior::{
+    ANIMATION_FRAME_MS, EDITOR_SCROLL_STEP, PADDING_TRANSITION, PROGRESS_REDRAW_MS,
+};
 use crate::config::colors::{
-    COLORS, CROP_DIM, FOUND_TEXT_ALPHA, READ_DIM, TEXT_SELECTION_ALPHA, WHITE,
+    COLORS, CROP_DIM, FOUND_TEXT_ALPHA, FRAME_SHADOW, READ_DIM, TEXT_SELECTION_ALPHA, WHITE,
 };
 use crate::config::layout::annotation::WIDTHS;
+use crate::config::layout::background::{FRAME_RADIUS, PADDING, SHADOW_DROP, SHADOW_SPREAD};
 use crate::config::layout::editor::*;
 use crate::config::layout::text_panel::{EDGE_REACH, GRIP_HEIGHT, GRIP_WIDTH, NARROWEST, WIDEST};
 use crate::config::layout::toolbar::{BOTTOM_HEIGHT, MIN_WIDTH, TOP_HEIGHT};
@@ -32,9 +35,6 @@ use crate::redact;
 use crate::task::Task;
 use crate::text_edit::TextEdit;
 use crate::view::View;
-
-const PADDING_TRANSITION: Duration = Duration::from_millis(180);
-const ANIMATION_FRAME_MS: u32 = 16;
 
 /// What an editor does when it opens.
 #[derive(Clone, Copy, PartialEq)]
@@ -377,8 +377,8 @@ impl State {
 
     fn preview_inset(&self) -> i32 {
         self.padding_position().map_or(0, |position| {
-            let left = Background::PADDING[position.floor() as usize] as f32;
-            let right = Background::PADDING[position.ceil() as usize] as f32;
+            let left = PADDING[position.floor() as usize] as f32;
+            let right = PADDING[position.ceil() as usize] as f32;
             (left + (right - left) * position.fract()).round() as i32
         })
     }
@@ -1580,12 +1580,12 @@ impl State {
         canvas.clip(self.picture_area());
         let drawn = (|| {
             self.place(canvas);
-            const FRAME_RADIUS: f32 = 12.0;
             if background.is_some() {
-                let mut shadow = document.crop().expand(preview_inset + 3);
-                shadow.top += 5;
-                shadow.bottom += 5;
-                canvas.fill_rounded(shadow, FRAME_RADIUS + 3.0, Color::new(0x000000, 0.12))?;
+                let mut shadow = document.crop().expand(preview_inset + SHADOW_SPREAD);
+                shadow.top += SHADOW_DROP;
+                shadow.bottom += SHADOW_DROP;
+                let radius = FRAME_RADIUS + SHADOW_SPREAD as f32;
+                canvas.fill_rounded(shadow, radius, FRAME_SHADOW)?;
             }
             render::draw_background(
                 canvas,
@@ -1752,7 +1752,7 @@ impl State {
             let at = self.view.to_window(handle);
             let area = Rect::spanning(at, at).expand(scaled(HANDLE_SIZE, self.scale) / 2);
             canvas.fill_ellipse(area, WHITE)?;
-            canvas.stroke_ellipse(area, 1.5 * self.scale, accent)?;
+            canvas.stroke_ellipse(area, HANDLE_STROKE * self.scale, accent)?;
         }
         Ok(())
     }

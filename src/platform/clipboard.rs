@@ -1,7 +1,5 @@
 //! Writes images and text to the clipboard.
 
-use std::time::Duration;
-
 use windows::Win32::Foundation::{E_FAIL, GlobalFree, HANDLE, HGLOBAL};
 use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::Memory::{
@@ -14,11 +12,8 @@ use windows::core::{Result, w};
 use super::dragdrop::first_file;
 use super::window::WindowRef;
 use super::{decode, png};
+use crate::config::behavior::{CLIPBOARD_ATTEMPTS, CLIPBOARD_RETRY_DELAY};
 use crate::image::Image;
-
-/// Another app may hold the clipboard for a moment.
-const OPEN_ATTEMPTS: u32 = 10;
-const OPEN_RETRY_DELAY: Duration = Duration::from_millis(20);
 
 const DIBV5_HEADER_LEN: u32 = 124;
 const BI_BITFIELDS: u32 = 3;
@@ -34,8 +29,8 @@ impl OpenedClipboard {
             // SAFETY: a plain call; success is balanced by `drop`.
             match unsafe { OpenClipboard(Some(owner.0)) } {
                 Ok(()) => return Ok(Self),
-                Err(e) if attempt == OPEN_ATTEMPTS => return Err(e),
-                Err(_) => std::thread::sleep(OPEN_RETRY_DELAY),
+                Err(e) if attempt == CLIPBOARD_ATTEMPTS => return Err(e),
+                Err(_) => std::thread::sleep(CLIPBOARD_RETRY_DELAY),
             }
             attempt += 1;
         }

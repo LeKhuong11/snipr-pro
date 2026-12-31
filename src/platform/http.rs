@@ -6,9 +6,10 @@ use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::Networking::WinHttp::*;
 use windows::core::{Error, HSTRING, PCWSTR, Result, w};
 
+use crate::config::behavior::NETWORK_TIMEOUT_MS;
+
 const HTTPS_PORT: u16 = 443;
 const STATUS_OK: u32 = 200;
-const TIMEOUT_MS: i32 = 30_000;
 const CHUNK: usize = 64 * 1024;
 
 struct Handle(*mut c_void);
@@ -43,7 +44,13 @@ pub fn get(host: &str, path: &str, limit: usize, progress: impl Fn(u32)) -> Resu
             PCWSTR::null(),
             0,
         ))?;
-        WinHttpSetTimeouts(session.0, TIMEOUT_MS, TIMEOUT_MS, TIMEOUT_MS, TIMEOUT_MS)?;
+        WinHttpSetTimeouts(
+            session.0,
+            NETWORK_TIMEOUT_MS,
+            NETWORK_TIMEOUT_MS,
+            NETWORK_TIMEOUT_MS,
+            NETWORK_TIMEOUT_MS,
+        )?;
         let connection = Handle::new(WinHttpConnect(
             session.0,
             &HSTRING::from(host),

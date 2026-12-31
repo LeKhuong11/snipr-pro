@@ -44,3 +44,36 @@ pub const PIN_MIN_SIDE: i32 = 64;
 pub const PIN_OPACITY_STEP: f32 = 0.1;
 /// Any lower and a pin could get lost on the screen.
 pub const PIN_MIN_OPACITY: f32 = 0.2;
+
+/// How long the padding around an image takes to change.
+pub const PADDING_TRANSITION: Duration = Duration::from_millis(180);
+pub const ANIMATION_FRAME_MS: u32 = 16;
+/// How many steps can be undone while typing.
+pub const TYPING_UNDO_LIMIT: usize = 100;
+
+/// Time between looks at the area that is being scrolled.
+pub const SCROLL_SAMPLE_MS: u32 = 80;
+/// How long the views may not fit together before the user is warned.
+pub const SCROLL_GAP_GRACE: Duration = Duration::from_millis(240);
+pub const WARNING_HALF_PERIOD_MS: u128 = 240;
+pub const WARNING_FLASHES: u128 = 3;
+pub const STITCH_MAX_HEIGHT: i32 = 8192;
+pub const STITCH_MAX_BYTES: usize = 96 * 1024 * 1024;
+
+/// For one run of the text recognition.
+pub const READING_TIMEOUT: Duration = Duration::from_secs(30);
+/// Large pictures take several. Each may run Tesseract twice at the same time.
+pub const SHEETS_AT_ONCE: usize = 3;
+/// Of a picture enlarged for reading.
+pub const READING_MAX_PIXELS: i64 = 40_000_000;
+/// Far more than the text of any picture.
+pub const SANDBOX_MAX_OUTPUT: u64 = 32 * 1024 * 1024;
+pub const SANDBOX_MAX_MEMORY: usize = 2 * 1024 * 1024 * 1024;
+
+pub const NETWORK_TIMEOUT_MS: i32 = 30_000;
+pub const UPDATE_MAX_MANIFEST: usize = 4 * 1024;
+pub const UPDATE_MAX_EXE: usize = 32 * 1024 * 1024;
+
+/// Another app may hold the clipboard for a moment.
+pub const CLIPBOARD_ATTEMPTS: u32 = 10;
+pub const CLIPBOARD_RETRY_DELAY: Duration = Duration::from_millis(20);

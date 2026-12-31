@@ -13,7 +13,7 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::{fs, io, thread};
 
-use crate::config::behavior::UPDATE_INTERVAL;
+use crate::config::behavior::{UPDATE_INTERVAL, UPDATE_MAX_EXE, UPDATE_MAX_MANIFEST};
 use crate::platform::window::Waker;
 use crate::platform::{Result, crypto, http};
 use crate::settings;
@@ -21,8 +21,6 @@ use crate::settings;
 const HOST: &str = "github.com";
 const MANIFEST_PATH: &str = "/LeKhuong11/snipr-pro/releases/latest/download/update.txt";
 const EXE_PATH: &str = "/LeKhuong11/snipr-pro/releases/latest/download/snipr-pro.exe";
-const MAX_MANIFEST: usize = 4 * 1024;
-const MAX_EXE: usize = 32 * 1024 * 1024;
 const PUBLIC_KEY: &[u8] = include_bytes!("update.pub");
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -159,12 +157,12 @@ fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
 }
 
 fn check() -> Result<Option<Release>> {
-    let manifest = http::get(HOST, MANIFEST_PATH, MAX_MANIFEST, |_| {})?;
+    let manifest = http::get(HOST, MANIFEST_PATH, UPDATE_MAX_MANIFEST, |_| {})?;
     Ok(newer_release(&String::from_utf8_lossy(&manifest), VERSION))
 }
 
 fn download_and_install(release: &Release, progress: &AtomicU32) -> Result<()> {
-    let new = http::get(HOST, EXE_PATH, MAX_EXE, |percent| {
+    let new = http::get(HOST, EXE_PATH, UPDATE_MAX_EXE, |percent| {
         progress.store(percent, Ordering::Relaxed);
     })?;
     if crypto::sha256(&new)?[..] != release.exe_hash {

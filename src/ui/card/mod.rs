@@ -23,7 +23,7 @@ pub fn draw_back(canvas: &Canvas, card: Rect, scale: f32, theme: &Theme) -> Resu
     let px = |size| scaled(size, scale);
     // Stacked faint layers look like one soft shadow.
     for spread in 1..px(MARGIN) {
-        let layer = card.expand(spread).offset(0, px(2));
+        let layer = card.expand(spread).offset(0, px(SHADOW_DROP));
         canvas.fill_rounded(
             layer,
             CARD_RADIUS * scale + spread as f32,
@@ -76,8 +76,8 @@ pub fn draw_close(
         x: x + dx,
         y: y + dy,
     };
-    canvas.line(at(-r, -r), at(r, r), 1.5 * scale, theme.muted)?;
-    canvas.line(at(-r, r), at(r, -r), 1.5 * scale, theme.muted)
+    canvas.line(at(-r, -r), at(r, r), CROSS_STROKE * scale, theme.muted)?;
+    canvas.line(at(-r, r), at(r, -r), CROSS_STROKE * scale, theme.muted)
 }
 
 pub fn draw_tick(
@@ -98,7 +98,7 @@ pub fn draw_tick(
         (area.left as f32 + x * size, area.top as f32 + y * size)
     };
     let mark = [at(0.22, 0.52), at(0.42, 0.72), at(0.78, 0.3)];
-    canvas.stroke_path(&mark, 2.0 * scale, WHITE)
+    canvas.stroke_path(&mark, TICK_STROKE * scale, WHITE)
 }
 
 /// The same picture as `assets/icon.ico`, on a grid of 32 units.

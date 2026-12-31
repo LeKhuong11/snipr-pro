@@ -2,10 +2,10 @@
 //! background, in grey and enlarged.
 
 use super::pieces::Grey;
+use crate::config::behavior::READING_MAX_PIXELS;
 use crate::image::{BYTES_PER_PIXEL, Image};
 
 const MAX_ZOOM: i32 = 3;
-const MAX_PIXELS: i64 = 40_000_000;
 /// Tesseract refuses pictures with a side of 32,768 or more.
 const MAX_SIDE: i64 = 32_000;
 const DARK_BELOW: usize = 128;
@@ -82,7 +82,7 @@ pub fn fits_enlarged(width: i32, height: i32) -> bool {
 fn zoom_for(width: i32, height: i32) -> Option<i32> {
     (1..=MAX_ZOOM).rev().find(|&zoom| {
         let (width, height) = (i64::from(width * zoom), i64::from(height * zoom));
-        width <= MAX_SIDE && height <= MAX_SIDE && width * height <= MAX_PIXELS
+        width <= MAX_SIDE && height <= MAX_SIDE && width * height <= READING_MAX_PIXELS
     })
 }
 
