@@ -24,6 +24,15 @@ const STRAIGHT_EDGE: usize = 24;
 const LINE_WIDTH: i32 = 3;
 const LINE_HEIGHT: i32 = 4;
 const FRAME_UNEVEN: f32 = 0.25;
+/// In pixels. The lines that show how far code is indented are at most this wide.
+const GUIDE_WIDTH: i32 = 3;
+/// In letter heights: how long they are at least, and the empty space on each side.
+const GUIDE_LENGTH: f32 = 1.5;
+const GUIDE_LEFT: f32 = 2.0;
+const GUIDE_RIGHT: f32 = 1.0;
+/// Lines shorter than this may be the sign `|`, which has text closer behind it.
+const SURE_GUIDE_LENGTH: f32 = 3.0;
+const SHORT_GUIDE_RIGHT: f32 = 2.5;
 /// In letter heights. Words further apart are in different pieces.
 const WORD_GAP: f32 = 1.0;
 /// The same for letters in different parts. Columns of Japanese are often closer
@@ -75,21 +84,19 @@ pub struct Piece {
     pub parts: Vec<Rect>,
 }
 
-/// The pieces of text, row by row and from left to right.
-pub fn find(grey: &Grey) -> Vec<Vec<Piece>> {
+/// The pieces of text, row by row and from left to right. Removes the lines from
+/// `grey` that show how far code is indented: they touch letters and look like `|`.
+pub fn find(grey: &mut Grey) -> Vec<Vec<Piece>> {
     let width = grey.width as usize;
-    let edges = edges(grey);
-    let mut uneven = edges.clone();
-    remove_straight(&mut uneven, grey);
-    let shapes = shapes(&edges, width, &uneven);
-    let mut heights: Vec<i32> = shapes.iter().map(|s| s.area.height()).collect();
-    heights.retain(|height| LETTER_HEIGHTS.contains(height));
-    heights.sort_unstable();
-    let Some(&letter) = heights.get(heights.len() / 2) else {
+    let mut shapes = edge_shapes(grey);
+    let Some(letter) = letter_height(&shapes) else {
         return Vec::new();
     };
+    if remove_guides(grey, letter) {
+        shapes = edge_shapes(grey);
+    }
 
-    let mut text = vec![false; edges.len()];
+    let mut text = vec![false; grey.pixels.len()];
     for area in text_shapes(&shapes, letter) {
         for y in area.top..area.bottom {
             let row = y as usize * width;
@@ -106,6 +113,103 @@ pub fn find(grey: &Grey) -> Vec<Vec<Piece>> {
     let rows = to_rows(areas(&mut text, width, letter, WORD_GAP));
     let row = |row: Vec<Rect>| row.into_iter().map(with_parts).collect();
     rows.into_iter().map(row).collect()
+}
+
+fn edge_shapes(grey: &Grey) -> Vec<Shape> {
+    let edges = edges(grey);
+    let mut uneven = edges.clone();
+    remove_straight(&mut uneven, grey);
+    shapes(&edges, grey.width as usize, &uneven)
+}
+
+fn letter_height(shapes: &[Shape]) -> Option<i32> {
+    let mut heights: Vec<i32> = shapes.iter().map(|s| s.area.height()).collect();
+    heights.retain(|height| LETTER_HEIGHTS.contains(height));
+    heights.sort_unstable();
+    heights.get(heights.len() / 2).copied()
+}
+
+/// Returns whether there were any. Goes from left to right, as removing one makes
+/// the space that the next one needs.
+fn remove_guides(grey: &mut Grey, letter: i32) -> bool {
+    let mut has_any = false;
+    for x in 1..grey.width {
+        let mut y = 0;
+        while y < grey.height {
+            let Some(line) = upright_line(grey, x, y) else {
+                y += 1;
+                continue;
+            };
+            y = line.bottom;
+            if is_guide(grey, &line, letter) {
+                has_any = true;
+                for y in line.top..line.bottom {
+                    let row = (y * grey.width) as usize;
+                    let background = grey.pixels[row + x as usize - 1];
+                    grey.pixels[row + x as usize..row + line.right as usize].fill(background);
+                }
+            }
+        }
+    }
+    has_any
+}
+
+/// The thin upright line of one shade that starts here.
+fn upright_line(grey: &Grey, x: i32, top: i32) -> Option<Rect> {
+    let at = |x: i32, y: i32| (y * grey.width + x) as usize;
+    if !differ(grey, at(x - 1, top), at(x, top)) {
+        return None;
+    }
+    let last = (x + GUIDE_WIDTH).min(grey.width - 1);
+    let right = (x + 1..=last).find(|&right| differ(grey, at(x, top), at(right, top)))?;
+    let goes_on = |y: &i32| {
+        !differ(grey, at(x, top), at(x, *y))
+            && differ(grey, at(x - 1, *y), at(x, *y))
+            && differ(grey, at(right - 1, *y), at(right, *y))
+    };
+    let length = (top..grey.height).take_while(goes_on).count() as i32;
+    // None at all when the shade changes little by little.
+    (length > 0).then(|| Rect::new(x, top, right, top + length))
+}
+
+/// Text may be close to a part of the line, but not to all of it.
+fn is_guide(grey: &Grey, line: &Rect, letter: i32) -> bool {
+    let reach = |space: f32| (letter as f32 * space) as i32;
+    if line.height() < reach(GUIDE_LENGTH) {
+        return false;
+    }
+    let is_same = |x: i32, y: i32| {
+        let own = (line.top * grey.width + line.left) as usize;
+        (0..grey.width).contains(&x) && !differ(grey, own, (y * grey.width + x) as usize)
+    };
+    // The frame of a table turns to the side at the end of a line.
+    let turns = |y: i32| {
+        (0..grey.height).contains(&y)
+            && ((1..=letter).all(|by| is_same(line.left - by, y))
+                || (0..letter).all(|by| is_same(line.right + by, y)))
+    };
+    let has_free_part = |length: f32, right: f32| {
+        let is_free = |y: i32| {
+            is_empty(grey, line.left - reach(GUIDE_LEFT), line.left, y)
+                && is_empty(grey, line.right, line.right + reach(right), y)
+        };
+        let mut free = 0;
+        (line.top..line.bottom).any(|y| {
+            free = if is_free(y) { free + 1 } else { 0 };
+            free >= reach(length)
+        })
+    };
+    !turns(line.top - 1)
+        && !turns(line.bottom)
+        && (has_free_part(SURE_GUIDE_LENGTH, GUIDE_RIGHT)
+            || has_free_part(GUIDE_LENGTH, SHORT_GUIDE_RIGHT))
+}
+
+/// Whether nothing stands out in this part of a row, as far as the picture reaches.
+fn is_empty(grey: &Grey, left: i32, right: i32, y: i32) -> bool {
+    let row = y * grey.width;
+    let (first, last) = (left.max(0), right.min(grey.width) - 1);
+    (first..last).all(|x| !differ(grey, (row + x) as usize, (row + x + 1) as usize))
 }
 
 /// The areas of text that has no gaps wider than `gap`, in letter heights. Fills
@@ -452,7 +556,7 @@ mod tests {
         word(&mut grey, 10, 10, 4);
         word(&mut grey, 150, 11, 3);
         word(&mut grey, 10, 40, 5);
-        let rows = find(&grey);
+        let rows = find(&mut grey);
         let counts: Vec<usize> = rows.iter().map(Vec::len).collect();
         assert_eq!(counts, [2, 1]);
         // Edges take one more pixel on every side.
@@ -465,11 +569,75 @@ mod tests {
         let mut grey = blank(300, 40, 255);
         word(&mut grey, 10, 10, 3);
         word(&mut grey, 53, 10, 3);
-        let pieces = find(&grey).concat();
+        let pieces = find(&mut grey).concat();
         assert_eq!(pieces.len(), 1);
         assert_eq!(pieces[0].area, Rect::new(9, 9, 84, 23));
         let parts = [Rect::new(9, 9, 41, 23), Rect::new(52, 9, 84, 23)];
         assert_eq!(pieces[0].parts, parts);
+    }
+
+    /// Three lines of code, the last two of them indented.
+    fn code() -> Grey {
+        let mut grey = blank(300, 100, 255);
+        word(&mut grey, 40, 10, 8);
+        word(&mut grey, 80, 34, 5);
+        word(&mut grey, 80, 58, 5);
+        grey
+    }
+
+    #[test]
+    fn lines_that_show_the_indentation_are_no_text() {
+        let without = find(&mut code());
+        assert_eq!(without.concat().len(), 3);
+        let mut grey = code();
+        // One touches the first letter above it, the other is one line of text long.
+        fill(&mut grey, Rect::new(41, 22, 42, 80), 150);
+        fill(&mut grey, Rect::new(4, 30, 5, 52), 150);
+        assert_eq!(find(&mut grey), without);
+        assert!(grey.pixels == code().pixels);
+    }
+
+    #[test]
+    fn a_line_goes_as_a_whole_even_close_to_text() {
+        let mut grey = blank(300, 100, 255);
+        word(&mut grey, 80, 10, 5);
+        word(&mut grey, 10, 60, 5);
+        word(&mut grey, 80, 60, 5);
+        word(&mut grey, 80, 80, 5);
+        let without = grey.pixels.clone();
+        fill(&mut grey, Rect::new(68, 0, 69, 100), 100);
+        assert_eq!(find(&mut grey).len(), 3);
+        assert!(grey.pixels == without);
+    }
+
+    #[test]
+    fn lines_that_fade_out_do_not_stop_the_search() {
+        let mut grey = code();
+        for (x, shade) in (20..).zip([100, 115, 130, 145]) {
+            fill(&mut grey, Rect::new(x, 20, x + 1, 80), shade);
+        }
+        assert!(!find(&mut grey).is_empty());
+    }
+
+    #[test]
+    fn upright_signs_and_frames_stay() {
+        // A sign right before its text, one between words, and a cell of a table.
+        for area in [
+            Rect::new(66, 32, 67, 50),
+            Rect::new(140, 32, 141, 50),
+            Rect::new(20, 28, 21, 80),
+        ] {
+            let mut grey = code();
+            word(&mut grey, 152, 34, 3);
+            fill(&mut grey, area, 100);
+            if area.height() > 20 {
+                fill(&mut grey, Rect::new(20, 28, 280, 29), 100);
+                fill(&mut grey, Rect::new(20, 79, 280, 80), 100);
+            }
+            find(&mut grey);
+            let middle = (area.center().y * grey.width + area.left) as usize;
+            assert_eq!(grey.pixels[middle], 100, "{area:?}");
+        }
     }
 
     #[test]
@@ -477,7 +645,7 @@ mod tests {
         let mut grey = blank(120, 60, 255);
         word(&mut grey, 10, 20, 4);
         fill(&mut grey, Rect::new(22, 14, 27, 17), 0);
-        let rows = find(&grey);
+        let rows = find(&mut grey);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].len(), 1);
         assert_eq!(rows[0][0].area, Rect::new(9, 13, 52, 33));
@@ -497,7 +665,7 @@ mod tests {
         fill(&mut grey, Rect::new(202, 12, 388, 98), 255);
         word(&mut grey, 230, 40, 6);
         word(&mut grey, 10, 170, 6);
-        let pieces = find(&grey).concat();
+        let pieces = find(&mut grey).concat();
         assert_eq!(pieces.len(), 2, "{pieces:?}");
         assert!(pieces[0].area.left > 200 && pieces[1].area.top > 160);
     }
@@ -509,7 +677,7 @@ mod tests {
         fill(&mut grey, Rect::new(11, 11, 109, 39), 255);
         word(&mut grey, 38, 19, 4);
         word(&mut grey, 10, 55, 4);
-        let pieces = find(&grey).concat();
+        let pieces = find(&mut grey).concat();
         assert_eq!(pieces[0].area, Rect::new(37, 18, 80, 32));
         assert_eq!(pieces.len(), 2);
     }
@@ -528,14 +696,14 @@ mod tests {
                 word(&mut grey, 30 + column * 100, 19 + row * 30, 4);
             }
         }
-        let counts: Vec<usize> = find(&grey).iter().map(Vec::len).collect();
+        let counts: Vec<usize> = find(&mut grey).iter().map(Vec::len).collect();
         assert_eq!(counts, [3; 5]);
     }
 
     #[test]
     fn pictures_without_edges_have_no_pieces() {
-        assert!(find(&blank(1, 1, 0)).is_empty());
-        assert!(find(&blank(200, 100, 128)).is_empty());
+        assert!(find(&mut blank(1, 1, 0)).is_empty());
+        assert!(find(&mut blank(200, 100, 128)).is_empty());
     }
 
     #[test]

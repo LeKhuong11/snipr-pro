@@ -7,7 +7,7 @@ use std::slice;
 use std::thread;
 
 use super::Language;
-use super::pieces::{self, Grey};
+use super::pieces::{self, Grey, Piece};
 use super::prepare::{Prepared, is_too_large, prepare, prepare_grey, to_grey};
 use super::reading::{PieceText, Reading, are_japanese, is_mostly_japanese};
 use crate::config::behavior::{READING_TIMEOUT, SHEETS_AT_ONCE};
@@ -44,14 +44,15 @@ pub fn read(
     if is_too_large(image) {
         return Err(Failure::TooLarge);
     }
-    let grey = to_grey(image);
+    let mut grey = to_grey(image);
+    let rows = pieces::find(&mut grey);
     let reader = Reader {
         folder,
         grey: &grey,
         languages,
         is_wanted,
     };
-    let reading = reader.read_pieces()?;
+    let reading = reader.read_pieces(rows)?;
     if !reading.is_empty() {
         return Ok(reading);
     }
@@ -70,8 +71,7 @@ impl Reader<'_> {
     /// Reads whole lines first, as short words are misread on their own. Only those
     /// that may be Japanese are read again word by word, to keep columns apart.
     /// The first result is still good when reading again fails.
-    fn read_pieces(&self) -> Result<Reading, Failure> {
-        let rows = pieces::find(self.grey);
+    fn read_pieces(&self, rows: Vec<Vec<Piece>>) -> Result<Reading, Failure> {
         let areas: Vec<Rect> = rows.iter().flatten().map(|piece| piece.area).collect();
         let mut lines = self.read_areas(&areas, self.languages)?;
         // Next to Japanese, even Latin letters that seem certain may be misread.
