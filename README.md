@@ -25,7 +25,7 @@
 2. Press **`Win+Shift+S`** and select an area.
 3. Paste it anywhere, or click the small preview in the corner to edit it first.
 
-Snipr Pro runs in the background, with an icon next to the clock. You can remove it in Windows **Settings > Apps**.
+Snipr Pro runs in the background, with an icon next to the clock. You can remove it in Windows **Settings > Apps**. To start it with Windows, turn on **Khởi động cùng Windows** in the menu of the icon, or keep the box ticked in the installer.
 
 > The app's menus are in Vietnamese for now. The installer is in English.
 
@@ -43,8 +43,9 @@ Snipr Pro runs in the background, with an icon next to the clock. You can remove
 - 🔒 Hide details so that nobody can recover them from the edited image
 - 📌 Pin an image on top of other windows
 - 🖱️ Drag an image from the preview into another app
-- 📋 Edit an image from the clipboard
+- 📋 Choose **Sửa ảnh từ clipboard** in the tray menu to edit an image from the clipboard or a file you drop into the editor
 - 🕘 Reopen up to 5 recent images from the tray icon
+- 🔄 Turn on **Báo khi có bản mới** in the tray menu to hear about new versions and update with one click
 
 After editing, switch to another app and paste. The edited image is already copied.
 
