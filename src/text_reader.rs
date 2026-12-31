@@ -98,11 +98,14 @@ impl TextReader {
         }
         // The other thread needs an image of its own.
         let image = Image::clone(&picture.image);
-        let task = Task::start(self.owner.waker(), move || {
+        let task = Task::start(self.owner.waker(), move |is_wanted| {
             // Checked again, right before the engine runs.
             let languages = files::installed(&folder);
             let is_ready = !languages.is_empty();
-            is_ready.then(|| (engine::read(&folder, &image, &languages), languages))
+            is_ready.then(|| {
+                let result = engine::read(&folder, &image, &languages, is_wanted);
+                (result, languages)
+            })
         });
         self.show(picture, Content::Reading, Step::Reading(task))
     }
@@ -171,7 +174,7 @@ impl TextReader {
         let progress = Arc::new(AtomicU32::new(0));
         let task = {
             let (languages, progress) = (languages.clone(), progress.clone());
-            Task::start(self.owner.waker(), move || {
+            Task::start(self.owner.waker(), move |_| {
                 files::install(&folder, &languages, &progress)
             })
         };

@@ -2,6 +2,7 @@
 
 pub mod engine;
 pub mod files;
+pub mod pieces;
 pub mod prepare;
 pub mod reading;
 

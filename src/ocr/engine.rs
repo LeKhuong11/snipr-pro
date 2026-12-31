@@ -1,17 +1,29 @@
 //! Runs Tesseract on one picture.
 
 use std::ffi::OsStr;
+use std::iter;
 use std::path::Path;
+use std::slice;
+use std::thread;
 use std::time::Duration;
 
 use super::Language;
-use super::prepare::{Prepared, prepare};
-use super::reading::{Reading, is_mostly_japanese};
+use super::pieces::{self, Grey};
+use super::prepare::{Prepared, is_too_large, prepare, prepare_grey, to_grey};
+use super::reading::{PieceText, Reading, are_japanese, is_mostly_japanese};
+use crate::geometry::Rect;
 use crate::image::Image;
 use crate::platform::sandbox;
+use crate::task::IsWanted;
 
 const EXE: &str = "tesseract.exe";
 const TIMEOUT: Duration = Duration::from_secs(30);
+/// Large pictures take several. Each may run Tesseract twice at the same time.
+const SHEETS_AT_ONCE: usize = 3;
+/// With more short pieces than this, as in tables, several share a longer line, so
+/// that it is not read for each of them. Signs in code are read better alone.
+const MANY_SHORT: usize = 100;
+const SHORT_IN_ROW: usize = 4;
 /// In percent. Pictures without text give a few words below this.
 const MIN_CONFIDENCE: f32 = 30.0;
 /// Japanese read on its own is less certain, but more often right.
@@ -24,15 +36,195 @@ pub enum Failure {
     Engine,
 }
 
-/// `folder` holds the engine and the data of all `languages`.
-pub fn read(folder: &Path, image: &Image, languages: &[Language]) -> Result<Reading, Failure> {
-    let prepared = prepare(image).ok_or(Failure::TooLarge)?;
-    let reading = run(folder, &prepared, languages)?;
-    if needs_japanese_pass(languages, &reading) {
-        // The first result is still good when this one fails.
-        return Ok(run(folder, &prepared, &[Language::Japanese]).unwrap_or(reading));
+/// `folder` holds the engine and the data of all `languages`. Stops early, with a
+/// failure, once `is_wanted` says no.
+pub fn read(
+    folder: &Path,
+    image: &Image,
+    languages: &[Language],
+    is_wanted: &IsWanted<'_>,
+) -> Result<Reading, Failure> {
+    if is_too_large(image) {
+        return Err(Failure::TooLarge);
     }
-    Ok(reading)
+    let grey = to_grey(image);
+    let reader = Reader {
+        folder,
+        grey: &grey,
+        languages,
+        is_wanted,
+    };
+    let reading = reader.read_pieces()?;
+    if !reading.is_empty() {
+        return Ok(reading);
+    }
+    // Text that is faint or on a photo does not stand out as pieces.
+    reader.read_whole(image)
+}
+
+struct Reader<'a> {
+    folder: &'a Path,
+    grey: &'a Grey,
+    languages: &'a [Language],
+    is_wanted: &'a IsWanted<'a>,
+}
+
+impl Reader<'_> {
+    /// Reads whole lines first, as short words are misread on their own. Only those
+    /// that may be Japanese are read again word by word, to keep columns apart.
+    /// The first result is still good when reading again fails.
+    fn read_pieces(&self) -> Result<Reading, Failure> {
+        let rows = pieces::find(self.grey);
+        let areas: Vec<Rect> = rows.iter().flatten().map(|piece| piece.area).collect();
+        let mut lines = self.read_areas(&areas, self.languages)?;
+        // Next to Japanese, even Latin letters that seem certain may be misread.
+        let has_japanese = lines.iter().any(|line| are_japanese(slice::from_ref(line)));
+        if !has_japanese {
+            let _ = self.read_short(&areas, &mut lines);
+        }
+        let is_read_again = |line: &PieceText| {
+            let may_be_japanese = line.may_be_japanese() && !line.may_be_signs();
+            self.languages.contains(&Language::Japanese) && (has_japanese || may_be_japanese)
+        };
+        let again = rows.iter().flatten().zip(&lines);
+        let again = again.filter(|(_, line)| is_read_again(line));
+        let parts: Vec<Rect> = again.flat_map(|(piece, _)| piece.parts.clone()).collect();
+        let mut words = self.read_words(&parts).unwrap_or_default().into_iter();
+
+        let mut lines = lines.into_iter();
+        let mut read_rows = Vec::new();
+        for row in rows {
+            let mut read_row = Vec::new();
+            for (piece, line) in row.into_iter().zip(lines.by_ref()) {
+                if is_read_again(&line) {
+                    let words: Vec<PieceText> = words.by_ref().take(piece.parts.len()).collect();
+                    if are_japanese(&words) {
+                        read_row.extend(piece.parts.into_iter().zip(words));
+                        continue;
+                    }
+                }
+                read_row.push((piece.area, line));
+            }
+            read_rows.push(read_row);
+        }
+        Ok(Reading::from_pieces(&read_rows))
+    }
+
+    /// Reads short lines such as `fi` and `;;` again beside the longer lines around
+    /// them, as nothing in them tells how big they are.
+    fn read_short(&self, areas: &[Rect], lines: &mut [PieceText]) -> Result<(), Failure> {
+        let mut short = Vec::new();
+        for (i, _) in lines.iter().enumerate().filter(|(_, l)| !l.is_certain()) {
+            short.extend(pieces::company(areas, i).map(|company| (company, i)));
+        }
+        short.sort_unstable();
+        let in_row = if short.len() > MANY_SHORT {
+            SHORT_IN_ROW
+        } else {
+            1
+        };
+        let groups = short.chunk_by(|a, b| a.0 == b.0);
+        let groups: Vec<_> = groups.flat_map(|group| group.chunks(in_row)).collect();
+        let row = |group: &&[(usize, usize)]| {
+            let short = group.iter().map(|&(_, i)| i);
+            let all = iter::once(group[0].0).chain(short);
+            all.map(|i| areas[i]).collect()
+        };
+        let rows: Vec<Vec<Rect>> = groups.iter().map(row).collect();
+        let mut readings = self.read_sheets(&rows, self.languages)?.into_iter();
+        for group in groups {
+            let short = readings.by_ref().skip(1).take(group.len());
+            for (&(_, i), reading) in group.iter().zip(short) {
+                lines[i].improve(reading);
+            }
+        }
+        Ok(())
+    }
+
+    /// The other languages take short Japanese words for Latin letters, so these are
+    /// read with only Japanese as well.
+    fn read_words(&self, areas: &[Rect]) -> Result<Vec<PieceText>, Failure> {
+        if self.languages.len() == 1 {
+            return self.read_areas(areas, self.languages);
+        }
+        let (all, japanese) = thread::scope(|scope| {
+            let japanese = scope.spawn(|| self.read_areas(areas, &[Language::Japanese]));
+            (self.read_areas(areas, self.languages), japanese.join())
+        });
+        let all = all?;
+        Ok(match japanese {
+            Ok(Ok(japanese)) => {
+                let pairs = all.into_iter().zip(japanese);
+                pairs
+                    .map(|(all, japanese)| all.or_japanese(japanese))
+                    .collect()
+            }
+            // The first result is still good when this one fails.
+            _ => all,
+        })
+    }
+
+    /// What each of `areas` says.
+    fn read_areas(
+        &self,
+        areas: &[Rect],
+        languages: &[Language],
+    ) -> Result<Vec<PieceText>, Failure> {
+        let rows: Vec<Vec<Rect>> = areas.iter().map(|area| vec![*area]).collect();
+        self.read_sheets(&rows, languages)
+    }
+
+    /// The same for areas of which some are shown beside each other.
+    fn read_sheets(
+        &self,
+        rows: &[Vec<Rect>],
+        languages: &[Language],
+    ) -> Result<Vec<PieceText>, Failure> {
+        let read = |group: &[Vec<Rect>]| {
+            let (sheet, places) = pieces::sheet(self.grey, group);
+            let prepared = prepare_grey(&sheet).ok_or(Failure::TooLarge)?;
+            let tsv = run(self.folder, &prepared, languages)?;
+            Ok(PieceText::parse(&tsv, prepared.zoom, &places))
+        };
+        let mut texts = Vec::new();
+        for groups in pieces::groups(rows).chunks(SHEETS_AT_ONCE) {
+            if !(self.is_wanted)() {
+                return Err(Failure::Engine);
+            }
+            let results: Vec<_> = thread::scope(|scope| {
+                let threads: Vec<_> = groups
+                    .iter()
+                    .map(|group| scope.spawn(|| read(group)))
+                    .collect();
+                threads.into_iter().map(|thread| thread.join()).collect()
+            });
+            for result in results {
+                texts.extend(result.unwrap_or(Err(Failure::Engine))?);
+            }
+        }
+        Ok(texts)
+    }
+
+    fn read_whole(&self, image: &Image) -> Result<Reading, Failure> {
+        let prepared = prepare(image).ok_or(Failure::TooLarge)?;
+        let read = |languages: &[Language]| {
+            if !(self.is_wanted)() {
+                return Err(Failure::Engine);
+            }
+            let min_confidence = match languages {
+                [Language::Japanese] => MIN_CONFIDENCE_JAPANESE,
+                _ => MIN_CONFIDENCE,
+            };
+            let tsv = run(self.folder, &prepared, languages)?;
+            Ok(Reading::parse(&tsv, prepared.zoom, min_confidence))
+        };
+        let reading = read(self.languages)?;
+        if needs_japanese_pass(self.languages, &reading) {
+            // The first result is still good when this one fails.
+            return Ok(read(&[Language::Japanese]).unwrap_or(reading));
+        }
+        Ok(reading)
+    }
 }
 
 /// The other languages take short Japanese words for Latin letters.
@@ -42,11 +234,8 @@ fn needs_japanese_pass(languages: &[Language], reading: &Reading) -> bool {
         && is_mostly_japanese(&reading.text())
 }
 
-fn run(folder: &Path, prepared: &Prepared, languages: &[Language]) -> Result<Reading, Failure> {
-    let min_confidence = match languages {
-        [Language::Japanese] => MIN_CONFIDENCE_JAPANESE,
-        _ => MIN_CONFIDENCE,
-    };
+/// Returns Tesseract's table of the words it found.
+fn run(folder: &Path, prepared: &Prepared, languages: &[Language]) -> Result<String, Failure> {
     let languages = codes(languages);
     let arguments = [
         "stdin",
@@ -66,11 +255,7 @@ fn run(folder: &Path, prepared: &Prepared, languages: &[Language]) -> Result<Rea
     .map(OsStr::new);
     let output = sandbox::run(&folder.join(EXE), &arguments, prepared.bmp.clone(), TIMEOUT)
         .map_err(|_| Failure::Engine)?;
-    Ok(Reading::parse(
-        &String::from_utf8_lossy(&output),
-        prepared.zoom,
-        min_confidence,
-    ))
+    Ok(String::from_utf8_lossy(&output).into_owned())
 }
 
 /// In the order the accuracy was measured with; the first one leads.
@@ -87,7 +272,6 @@ mod tests {
 
     use super::super::reading::Cell;
     use super::*;
-    use crate::geometry::Rect;
     use crate::platform::{decode, process};
 
     fn filled(width: i32, height: i32) -> Image {
@@ -100,7 +284,12 @@ mod tests {
 
     #[test]
     fn a_picture_that_is_too_large_is_refused() {
-        let result = read(Path::new("missing"), &filled(1, 32_001), &Language::ALL);
+        let result = read(
+            Path::new("missing"),
+            &filled(1, 32_001),
+            &Language::ALL,
+            &|| true,
+        );
         assert_eq!(result, Err(Failure::TooLarge));
     }
 
@@ -108,7 +297,7 @@ mod tests {
     fn a_missing_engine_is_an_error() {
         let folder = std::env::temp_dir().join("snipr-pro-no-engine");
         std::fs::create_dir_all(&folder).unwrap();
-        let result = read(&folder, &filled(9, 9), &Language::ALL);
+        let result = read(&folder, &filled(9, 9), &Language::ALL, &|| true);
         assert_eq!(result, Err(Failure::Engine));
         std::fs::remove_dir(&folder).unwrap();
     }
@@ -307,7 +496,7 @@ mod tests {
                     continue;
                 }
                 let start = Instant::now();
-                let text = match read(folder, &load(&sample.name), languages) {
+                let text = match read(folder, &load(&sample.name), languages, &|| true) {
                     Ok(reading) => reading.text(),
                     Err(e) => {
                         problems.push(format!("{}: {e:?}", sample.name));
@@ -353,7 +542,7 @@ mod tests {
                 ("tiny", filled(3, 3)),
             ];
             for (name, image) in empty {
-                match read(folder, &image, languages) {
+                match read(folder, &image, languages, &|| true) {
                     Ok(reading) if reading.is_empty() => {}
                     other => problems.push(format!("{name} without text: {other:?}")),
                 }
@@ -362,7 +551,7 @@ mod tests {
             // The second one is read twice.
             for shown in [&["eng", "vie", "jpn", "mix"][..], &["jpn"]] {
                 let start = Instant::now();
-                let result = read(folder, &crowded_screen(shown), languages);
+                let result = read(folder, &crowded_screen(shown), languages, &|| true);
                 let seconds = start.elapsed().as_secs_f64();
                 let line = format!(
                     "4K screen in {} with {}: {seconds:.1} s",

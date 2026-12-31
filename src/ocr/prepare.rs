@@ -1,6 +1,7 @@
 //! Turns a picture into what Tesseract reads best: dark text on a light
 //! background, in grey and enlarged.
 
+use super::pieces::Grey;
 use crate::image::{BYTES_PER_PIXEL, Image};
 
 const MAX_ZOOM: i32 = 3;
@@ -29,16 +30,23 @@ pub struct Prepared {
 
 /// `None` when the picture is too large to read.
 pub fn prepare(image: &Image) -> Option<Prepared> {
-    let zoom = zoom_for(image.width, image.height)?;
+    if is_too_large(image) {
+        return None;
+    }
     let mut grey = to_grey(image);
-    if is_dark(&grey) {
-        for value in &mut grey {
+    if is_dark(&grey.pixels) {
+        for value in &mut grey.pixels {
             *value = 255 - *value;
         }
     }
-    let (width, height) = (image.width * zoom, image.height * zoom);
-    let mut bmp = bmp_header(width, height);
-    enlarge(&grey, image.width as usize, zoom as usize, &mut bmp);
+    prepare_grey(&grey)
+}
+
+/// The same for a picture that already has dark text on a light background.
+pub fn prepare_grey(grey: &Grey) -> Option<Prepared> {
+    let zoom = zoom_for(grey.width, grey.height)?;
+    let mut bmp = bmp_header(grey.width * zoom, grey.height * zoom);
+    enlarge(&grey.pixels, grey.width as usize, zoom as usize, &mut bmp);
     Some(Prepared { bmp, zoom })
 }
 
@@ -62,6 +70,15 @@ fn bmp_header(width: i32, height: i32) -> Vec<u8> {
     bmp
 }
 
+pub fn is_too_large(image: &Image) -> bool {
+    zoom_for(image.width, image.height).is_none()
+}
+
+/// Whether a picture of this size can be enlarged as much as is best.
+pub fn fits_enlarged(width: i32, height: i32) -> bool {
+    zoom_for(width, height) == Some(MAX_ZOOM)
+}
+
 fn zoom_for(width: i32, height: i32) -> Option<i32> {
     (1..=MAX_ZOOM).rev().find(|&zoom| {
         let (width, height) = (i64::from(width * zoom), i64::from(height * zoom));
@@ -69,14 +86,19 @@ fn zoom_for(width: i32, height: i32) -> Option<i32> {
     })
 }
 
-fn to_grey(image: &Image) -> Vec<u8> {
+pub fn to_grey(image: &Image) -> Grey {
     let pixels = image.pixels.as_chunks::<BYTES_PER_PIXEL>().0.iter();
-    pixels
+    let pixels = pixels
         .map(|p| {
             let (b, g, r) = (u32::from(p[0]), u32::from(p[1]), u32::from(p[2]));
             ((299 * r + 587 * g + 114 * b + 500) / 1000) as u8
         })
-        .collect()
+        .collect();
+    Grey {
+        width: image.width,
+        height: image.height,
+        pixels,
+    }
 }
 
 /// Text covers less than half of a picture, so the median is the background.
