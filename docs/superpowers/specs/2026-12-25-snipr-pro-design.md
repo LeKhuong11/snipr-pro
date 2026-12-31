@@ -75,7 +75,7 @@ App chụp màn hình cho Windows, viết bằng Rust, siêu nhẹ, đẹp, mở
 |---|---|
 | Chọn **[Bạn]** | Bấm vào một chú thích để dời, đổi cỡ, đổi màu, hoặc nhấn `Delete` để xóa |
 | Mũi tên, đóng khung **[Bạn]** | Kéo để vẽ, theo màu và độ dày đang chọn |
-| Đường thẳng, elip, bút vẽ tay **[Bạn]** | Như trên; nét vẽ tay được làm mượt |
+| Đường thẳng, elip, bút vẽ tay **[Bạn]** | Như trên; nét vẽ tay được làm mượt, con trỏ chuột là hình bút chì |
 | Highlight **[Bạn]** | Kéo để tô một vùng bằng màu trong suốt, chữ bên dưới vẫn rõ |
 | Che **[Bạn]** | Hai kiểu: mosaic (mặc định) và tô đặc. Xem mục 4 |
 | Chữ **[Đề xuất]** | Bấm rồi gõ, phải gõ được tiếng Việt bằng UniKey và EVKey |

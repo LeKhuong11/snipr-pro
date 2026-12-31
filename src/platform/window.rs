@@ -33,6 +33,8 @@ const WM_WINDOWS_CHANGED: u32 = WM_APP + 4;
 const WM_DEACTIVATED: u32 = WM_APP + 5;
 const WM_WOKEN: u32 = WM_APP + 6;
 const TIMER_ID: usize = 1;
+/// The pencil that Windows uses for handwriting. The `windows` crate has no name for it.
+const IDC_PEN: PCWSTR = PCWSTR(32631 as _);
 const DEFAULT_DPI: f32 = 96.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -114,6 +116,7 @@ pub enum Kind {
 pub enum Cursor {
     Arrow,
     Cross,
+    Pen,
     Text,
     Hidden,
     Move,
@@ -529,6 +532,7 @@ pub fn set_cursor(cursor: Cursor) {
     let name = match cursor {
         Cursor::Arrow => Some(IDC_ARROW),
         Cursor::Cross => Some(IDC_CROSS),
+        Cursor::Pen => Some(IDC_PEN),
         Cursor::Text => Some(IDC_IBEAM),
         Cursor::Hidden => None,
         Cursor::Move => Some(IDC_SIZEALL),
@@ -717,5 +721,16 @@ fn min_outer_size(hwnd: HWND, inner: (i32, i32)) -> POINT {
     POINT {
         x: outer.right - outer.left,
         y: outer.bottom - outer.top,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_has_a_pen_cursor() {
+        // SAFETY: system cursors are shared and never freed.
+        assert!(unsafe { LoadCursorW(None, IDC_PEN) }.is_ok());
     }
 }

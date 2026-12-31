@@ -223,6 +223,7 @@ impl State {
             match self.tool {
                 Tool::Select => Cursor::Arrow,
                 Tool::Text => Cursor::Text,
+                Tool::Pen => Cursor::Pen,
                 _ => Cursor::Cross,
             }
         });
