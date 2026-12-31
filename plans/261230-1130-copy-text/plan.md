@@ -252,7 +252,7 @@ impl TextCard {
 
 ### Task 7: Chế độ Lấy chữ khi chụp
 
-> **Đã thay ngày 2026-12-31:** `Outcome::Text` mở `Editor` với `Start::ReadingText`. `text_reader.rs` đã bỏ, việc đọc nằm trong `editor.rs`.
+> **Đã thay ngày 2026-12-31:** `Outcome::Text` mở `Editor` với `Start::ReadingText`. `text_reader.rs` đã bỏ, việc đọc nằm trong `src/ui/editor/reading.rs` (`editor.rs` đã tách thành thư mục `src/ui/editor/`).
 
 **Files:** Create `src/task.rs`. Modify `src/selection.rs`, `src/ui/overlay.rs`, `src/ui/icons.rs`, `src/platform/window.rs`, `src/platform/clipboard.rs`, `src/update.rs`, `src/app.rs`, `src/main.rs`, `src/config/behavior.rs`.
 
