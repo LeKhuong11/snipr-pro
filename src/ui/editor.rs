@@ -592,6 +592,9 @@ impl State {
             Key::End => edit.line_end(select),
             Key::Delete => edit.delete(),
             Key::Char('A') if ctrl => edit.select_all(),
+            Key::Char('Z') if ctrl && select => edit.redo(),
+            Key::Char('Z') if ctrl => edit.undo(),
+            Key::Char('Y') if ctrl => edit.redo(),
             Key::Char('C' | 'X') if ctrl => {
                 let text = edit.selected_text();
                 if !text.is_empty() {
