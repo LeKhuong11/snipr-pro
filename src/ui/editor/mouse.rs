@@ -84,6 +84,10 @@ impl State {
             return Ok(());
         };
         let (color, width) = (self.color(), self.width());
+        if self.can_grab(at) {
+            self.grab(at, self.own_shape_at(at));
+            return Ok(());
+        }
         let is_inside = document.crop().contains(at);
         let hit = document.hit(at, self.reach());
         let dot = Rect::spanning(at, at);
@@ -148,6 +152,7 @@ impl State {
             Tool::Highlight => Shape::Highlight(dot),
             Tool::Redact => Shape::Redact(dot, self.new_redaction()),
         };
+        self.selected = None;
         self.action = Action::Draw {
             start: at,
             new: Annotation {
@@ -159,22 +164,44 @@ impl State {
         Ok(())
     }
 
+    /// Whether a drawing tool would change a drawn shape here instead of starting a new one.
+    fn can_grab(&self, at: Point) -> bool {
+        moves_own_shapes(self.tool)
+            && (self.handle_at(at).is_some() || self.own_shape_at(at).is_some())
+    }
+
+    /// The shape at `at` if the current tool draws that kind.
+    fn own_shape_at(&self, at: Point) -> Option<usize> {
+        let document = self.document.as_ref()?;
+        if !document.crop().contains(at) {
+            return None;
+        }
+        document.hit(at, self.reach()).filter(|i| {
+            self.annotation(*i)
+                .is_some_and(|a| is_drawn_by(&a.shape, self.tool))
+        })
+    }
+
+    /// The handle of the selected annotation at `at`.
+    fn handle_at(&self, at: Point) -> Option<usize> {
+        let reach = self.reach();
+        self.selected_annotation()?
+            .handles()
+            .iter()
+            .position(|h| Rect::spanning(*h, *h).expand(reach).contains(at))
+    }
+
     /// Takes hold of a handle of the selected annotation, or of whatever is hit.
     pub(super) fn grab(&mut self, at: Point, hit: Option<usize>) {
-        let reach = self.reach();
-        if let Some((index, a)) = self.selected.zip(self.selected_annotation()) {
-            let handle = a
-                .handles()
-                .iter()
-                .position(|h| Rect::spanning(*h, *h).expand(reach).contains(at));
-            if let Some(handle) = handle {
-                self.action = Action::Resize {
-                    index,
-                    handle,
-                    changed: a.clone(),
-                };
-                return;
-            }
+        if let Some((index, a)) = self.selected.zip(self.selected_annotation())
+            && let Some(handle) = self.handle_at(at)
+        {
+            self.action = Action::Resize {
+                index,
+                handle,
+                changed: a.clone(),
+            };
+            return;
         }
         self.selected = hit;
         if let Some((index, a)) = hit.zip(self.selected_annotation()) {
@@ -213,6 +240,11 @@ impl State {
         self.text.hovered = part.map(|(area, _)| *area);
         let text_box = panel.and_then(|panel| panel.text_box);
         let is_idle = matches!(self.action, Action::None);
+        let is_grabbing = match self.action {
+            Action::None => self.can_grab(self.view.to_image(p)),
+            Action::Move { .. } | Action::Resize { .. } => moves_own_shapes(self.tool),
+            _ => false,
+        };
         window::set_cursor(if is_idle && self.text.is_edge_hovered {
             Cursor::ResizeWe
         } else if text_box.is_some_and(|area| area.contains(p)) {
@@ -224,6 +256,7 @@ impl State {
                 Tool::Select => Cursor::Arrow,
                 Tool::Text => Cursor::Text,
                 Tool::Pen => Cursor::Pen,
+                _ if is_grabbing => Cursor::Move,
                 _ => Cursor::Cross,
             }
         });
@@ -295,6 +328,25 @@ impl State {
     }
 }
 
+/// The tools that also move the shapes they draw.
+fn moves_own_shapes(tool: Tool) -> bool {
+    matches!(
+        tool,
+        Tool::Arrow | Tool::Line | Tool::Rect | Tool::Ellipse | Tool::Highlight
+    )
+}
+
+fn is_drawn_by(shape: &Shape, tool: Tool) -> bool {
+    matches!(
+        (shape, tool),
+        (Shape::Arrow(..), Tool::Arrow)
+            | (Shape::Line(..), Tool::Line)
+            | (Shape::Rect(_), Tool::Rect)
+            | (Shape::Ellipse(_), Tool::Ellipse)
+            | (Shape::Highlight(_), Tool::Highlight)
+    )
+}
+
 /// Continues drawing a new shape while the mouse moves.
 fn drag_shape(shape: &mut Shape, start: Point, to: Point, constrain: bool) {
     match shape {
@@ -315,5 +367,87 @@ fn drag_shape(shape: &mut Shape, start: Point, to: Point, constrain: bool) {
         | Shape::Highlight(area)
         | Shape::Redact(area, _) => *area = annotation::drag_box(start, to, constrain),
         Shape::Text(..) | Shape::Counter(..) => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::dragging;
+    use super::*;
+
+    const AREA: Rect = Rect {
+        left: 220,
+        top: 40,
+        right: 320,
+        bottom: 140,
+    };
+
+    fn at(x: i32, y: i32) -> Point {
+        Point { x, y }
+    }
+
+    /// An editor with a frame, as `dragging` makes it, and `shape` on top.
+    fn with_shape(shape: Shape, tool: Tool) -> (State, window::Window) {
+        let (mut state, owner) = dragging();
+        state.action = Action::None;
+        state.selected = None;
+        state.tool = tool;
+        state.edit(|all| {
+            all.push(Annotation {
+                shape,
+                color: 0,
+                width: 4,
+            });
+        });
+        (state, owner)
+    }
+
+    #[test]
+    fn drawing_tools_move_the_shapes_they_draw() {
+        let (from, to) = (at(220, 90), at(320, 90));
+        let shapes = [
+            (Tool::Arrow, Shape::Arrow(from, to), at(270, 90)),
+            (Tool::Line, Shape::Line(from, to), at(270, 90)),
+            (Tool::Rect, Shape::Rect(AREA), at(220, 70)),
+            (Tool::Ellipse, Shape::Ellipse(AREA), at(220, 90)),
+            (Tool::Highlight, Shape::Highlight(AREA), at(270, 90)),
+        ];
+        for (tool, shape, on_shape) in shapes {
+            let (mut state, _owner) = with_shape(shape, tool);
+            let drawn = state.annotation(1).cloned().unwrap();
+            assert!(state.can_grab(on_shape));
+            state.start_action(on_shape).unwrap();
+            assert!(matches!(state.action, Action::Move { index: 1, .. }));
+            if let Action::Move { changed, .. } = &mut state.action {
+                *changed = drawn.moved(10, 30);
+            }
+            state.release();
+            assert_eq!(state.annotation(1), Some(&drawn.moved(10, 30)));
+
+            // On an empty place a new shape starts.
+            state.start_action(at(270, 250)).unwrap();
+            assert!(matches!(state.action, Action::Draw { .. }));
+            assert!(state.selected.is_none());
+        }
+    }
+
+    #[test]
+    fn other_tools_draw_over_a_shape() {
+        for tool in [Tool::Arrow, Tool::Rect, Tool::Pen, Tool::Redact] {
+            let (mut state, _owner) = with_shape(Shape::Highlight(AREA), tool);
+            state.start_action(at(270, 90)).unwrap();
+            assert!(matches!(state.action, Action::Draw { .. }));
+        }
+    }
+
+    #[test]
+    fn the_corner_handles_of_a_moved_ellipse_resize_it() {
+        let (mut state, _owner) = with_shape(Shape::Ellipse(AREA), Tool::Ellipse);
+        let corner = at(AREA.left, AREA.top);
+        assert!(!state.can_grab(corner));
+        state.selected = Some(1);
+        assert!(state.can_grab(corner));
+        state.start_action(corner).unwrap();
+        assert!(matches!(state.action, Action::Resize { handle: 0, .. }));
     }
 }

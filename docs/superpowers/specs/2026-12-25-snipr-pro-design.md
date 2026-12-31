@@ -74,7 +74,7 @@ App chụp màn hình cho Windows, viết bằng Rust, siêu nhẹ, đẹp, mở
 | Công cụ | Cách hoạt động |
 |---|---|
 | Chọn **[Bạn]** | Bấm vào một chú thích để dời, đổi cỡ, đổi màu, hoặc nhấn `Delete` để xóa |
-| Mũi tên, đóng khung **[Bạn]** | Kéo để vẽ, theo màu và độ dày đang chọn |
+| Mũi tên, đóng khung **[Bạn]** | Kéo để vẽ, theo màu và độ dày đang chọn. |
 | Đường thẳng, elip, bút vẽ tay **[Bạn]** | Như trên; nét vẽ tay được làm mượt, con trỏ chuột là hình bút chì |
 | Highlight **[Bạn]** | Kéo để tô một vùng bằng màu trong suốt, chữ bên dưới vẫn rõ |
 | Che **[Bạn]** | Hai kiểu: mosaic (mặc định) và tô đặc. Xem mục 4 |
@@ -83,6 +83,7 @@ App chụp màn hình cho Windows, viết bằng Rust, siêu nhẹ, đẹp, mở
 | Cắt ảnh **[Đề xuất]** | Chỉnh lại vùng nếu chọn dư |
 | Undo/redo **[Đề xuất]** | Áp dụng cho mọi thao tác, kể cả dời, xóa và cắt ảnh |
 
+- Khi đang chọn mũi tên, đường thẳng, đóng khung, elip hoặc highlight, rê chuột lên hình cùng loại đã vẽ thì con trỏ thành mũi tên 4 chiều và kéo để dời hình đó. Khung và elip rỗng nên phải rê lên đường viền. **[Bạn]**
 - Giữ `Shift` khi vẽ: mũi tên và đường thẳng bám theo góc 45°, khung thành hình vuông, elip thành hình tròn. **[Bạn]**
 - Thanh dưới hiện một dòng gợi ý theo công cụ đang chọn. **[Đề xuất]**
 - 7 màu có sẵn: đỏ, cam, vàng, xanh lá, xanh dương, đen, trắng. 3 độ dày nét. App nhớ lựa chọn lần trước.
