@@ -4,6 +4,7 @@
 use std::slice;
 
 use super::prepare::fits_enlarged;
+use super::zeros::remove_slashes;
 use crate::geometry::Rect;
 
 /// Neighboring pixels that differ by more than this, of 255, form an edge.
@@ -381,6 +382,7 @@ pub fn sheet(grey: &Grey, rows: &[Vec<Rect>]) -> (Grey, Vec<Rect>) {
             }
         }
     }
+    remove_slashes(&mut sheet, &places);
     (sheet, places)
 }
 

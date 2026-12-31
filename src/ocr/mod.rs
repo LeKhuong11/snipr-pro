@@ -5,6 +5,7 @@ pub mod files;
 pub mod pieces;
 pub mod prepare;
 pub mod reading;
+pub mod zeros;
 
 /// In the order they are shown to the user.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
