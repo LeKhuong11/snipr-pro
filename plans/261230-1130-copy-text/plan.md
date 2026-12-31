@@ -47,14 +47,15 @@
 | `src/ocr/mod.rs` (mới) | `Language`, khai báo module |
 | `src/ocr/prepare.rs` (mới) | Ảnh màu → ảnh xám, đảo, phóng to, dạng BMP |
 | `src/ocr/reading.rs` (mới) | TSV → dòng, ô, chữ |
+| `src/ocr/pieces.rs` (mới) | Tách ảnh thành từng dòng và từng cụm chữ, xếp lại cho dễ đọc |
+| `src/ocr/zeros.rs` (mới) | Xoá gạch chéo trong số 0 của font code |
 | `src/ocr/engine.rs` (mới) | Gọi bộ đọc cho một ảnh |
 | `src/ocr/files.rs` (mới) | Danh sách file, tải, kiểm tra, cài |
 | `src/platform/sandbox.rs` (mới) | Chạy một exe với quyền thấp, có giới hạn |
 | `src/platform/compression.rs` (mới) | Giải nén LZMS bằng Windows |
 | `src/task.rs` (mới) | Việc chạy ở luồng khác, có thể bỏ kết quả |
-| `src/ui/text_card.rs` (mới) | Các thẻ ở mục 2.4 của spec |
-| `src/ui/card/` (`mod.rs`, `layout.rs`, `window.rs`) | Cách vẽ, sắp chỗ và cửa sổ dùng chung cho thẻ báo bản mới và các thẻ chữ |
-| `src/text_reader.rs` (mới) | Luồng lấy chữ: ảnh, thẻ, lượt đọc và lượt tải |
+| `src/ui/card/` (`mod.rs`, `layout.rs`, `window.rs`) | Cách vẽ, sắp chỗ và cửa sổ của thẻ báo bản mới; phần sắp chỗ dùng chung với khung chữ |
+| `src/ocr/download.rs` (mới) | Lượt tải mà mọi cửa sổ cùng theo dõi |
 | `src/ui/text_panel.rs` (mới) | Khung chữ trong cửa sổ sửa |
 | `.github/workflows/ocr.yml`, `ocr/build.ps1`, `ocr/pack.ps1` (mới) | Build, đo, phát hành bộ đọc |
 | `tests/ocr/` (mới) | 27 ảnh mẫu và `truth.json`: 20 ảnh chép từ nhánh `ocr-trial`, thêm 7 bảng có chữ Nhật (ảnh bịa) |
@@ -210,6 +211,8 @@ pub fn megabytes(bytes: usize) -> String;                              // "4,9 M
 
 ### Task 6: Các thẻ
 
+> **Đã thay ngày 2026-12-31:** người dùng muốn mở thẳng cửa sổ sửa, không có thẻ nhỏ. `text_card.rs` đã bỏ, nội dung chuyển vào `text_panel.rs` ở Task 9.
+
 **Files:** Create `src/ui/text_card.rs`. Modify `src/ui/mod.rs`, `src/config/layout.rs`, `src/config/behavior.rs`, `src/ui/update_card.rs`.
 
 **Interfaces — Produces:**
@@ -248,6 +251,8 @@ impl TextCard {
 - [x] **Step 5: Commit** `feat: add cards for reading text`
 
 ### Task 7: Chế độ Lấy chữ khi chụp
+
+> **Đã thay ngày 2026-12-31:** `Outcome::Text` mở `Editor` với `Start::ReadingText`. `text_reader.rs` đã bỏ, việc đọc nằm trong `editor.rs`.
 
 **Files:** Create `src/task.rs`. Modify `src/selection.rs`, `src/ui/overlay.rs`, `src/ui/icons.rs`, `src/platform/window.rs`, `src/platform/clipboard.rs`, `src/update.rs`, `src/app.rs`, `src/main.rs`, `src/config/behavior.rs`.
 
@@ -294,15 +299,17 @@ pub fn write_captured_text(owner: WindowRef, text: &str) -> Result<()>;   // nh�
 
 **Files:** Modify `src/ui/popup.rs`, `src/config/layout.rs`, `src/app.rs`.
 
-**Interfaces — Consumes:** `App::read_text`. **Produces:** `Next::ReadText`.
+**Interfaces — Consumes:** `Start::ReadingText`. **Produces:** `Next::ReadText`.
 
 - [ ] **Step 1: Viết test** `three_buttons_fit_beside_the_thumbnail`: ở tỉ lệ 1.0, 1.25, 1.5, ba nút không chồng nhau, nằm trong thẻ, và `hit` ở giữa mỗi nút trả đúng `Target::Save`, `Pin`, `ReadText`.
 - [ ] **Step 2:** `cargo test ui::popup` → FAIL.
-- [ ] **Step 3: Viết.** `popup::CARD_WIDTH = 362`; nút **Lấy chữ** bên phải **Ghim**. `PopupClosed` với `Next::ReadText` gọi `text_reader.read(Picture { image, monitor })`.
+- [ ] **Step 3: Viết.** `popup::CARD_WIDTH = 362`; nút **Lấy chữ** bên phải **Ghim**. `PopupClosed` với `Next::ReadText` mở cửa sổ sửa như `Next::Edit`, nhưng với `Start::ReadingText`.
 - [ ] **Step 4:** `cargo test` → PASS.
 - [ ] **Step 5: Commit** `feat: read text from the preview card`
 
 ### Task 9: Khung chữ trong cửa sổ sửa
+
+> **Làm trước Task 8, khác bản dưới ở chỗ:** chọn ngôn ngữ, tải và báo lỗi nằm luôn trong khung, nên không có `Request::AddLanguages` và `languages_changed`; `Shared` giữ lượt tải chung. `toolbar::MIN_WIDTH = 1046`, `editor::MIN_HEIGHT = 400`.
 
 **Files:** Create `src/ui/text_panel.rs`. Modify `src/ui/editor.rs`, `src/ui/toolbar.rs`, `src/ui/render.rs`, `src/ui/shared.rs`, `src/ui/mod.rs`, `src/config/layout.rs`, `src/app.rs`.
 
@@ -319,25 +326,25 @@ pub enum Button { Copy, WholeImage, AddLanguages }
 pub struct TextPanel { pub edit: TextEdit, pub reading: Reading, … }
 ```
 
-- [ ] **Step 1: Viết test**
+- [x] **Step 1: Viết test**
   - `render.rs`: `covered_text_is_never_readable`: hai document khác nhau điểm ảnh dưới vùng che cho `readable` giống hệt nhau, với cả `Mosaic` và `Solid`; mũi tên và highlight không làm đổi ảnh; phần ngoài `crop` không có trong ảnh.
   - `editor.rs`: `copied_text_survives_leaving_the_window`: có một chú thích chưa copy, copy chữ, rồi `copy_changes` trả `None`; thêm một chú thích nữa thì `copy_changes` lại copy ảnh. Tách phần ghi clipboard ra để test không đụng clipboard thật.
   - `editor.rs`: `redacting_makes_older_results_invalid`: thêm vùng che, undo hoặc đổi crop khi khung mở thì `reading` cũ và `Task` cũ bị bỏ; thêm mũi tên thì không.
   - `toolbar.rs`: hai test sẵn có vẫn đúng (`every_button_fits_the_smallest_window_and_is_clickable`, `tool_shortcuts_are_unique`).
   - `text_panel.rs`: `long_text_scrolls_and_keeps_the_cursor_visible`; `buttons_do_not_overlap` ở tỉ lệ 1.0, 1.5.
-- [ ] **Step 2:** `cargo test` → các test mới FAIL.
-- [ ] **Step 3: Viết.**
-  - `toolbar::MIN_WIDTH = 1020`. Khung rộng 290 (tỉ lệ 1.0), lấy từ bên phải của `Layout::middle`; `room()` tính theo phần còn lại.
+- [x] **Step 2:** `cargo test` → các test mới FAIL.
+- [x] **Step 3: Viết.**
+  - `toolbar::MIN_WIDTH = 1020`. Khung rộng 360 (tỉ lệ 1.0), lấy từ bên phải của `Layout::middle`; `room()` tính theo phần còn lại.
   - Đọc lại khi bộ ba (các vùng che, `crop`, vùng đang chọn) khác lần đọc gần nhất, kiểm tra ở cuối `on`, khi không có thao tác kéo. Trong lúc đọc, khung ghi **Đang đọc chữ…** và ô chữ trống, để chữ vừa bị che biến mất ngay.
   - Phím khi ô chữ có con trỏ: dùng lại `key_while_typing` cho `TextEdit` (Ctrl+A/C/X/V, mũi tên, `Enter` xuống dòng); `Esc` bỏ con trỏ, không đóng cửa sổ. `Ctrl+C` khi không chọn gì trong ô thì không làm gì, không copy ảnh.
   - **Copy chữ**: `clipboard::write_text`, rồi `self.copied = Some(document.edits().clone())`, không gọi `mark_exported`; nút đổi thành **Đã copy** tới khi chữ thay đổi.
-  - Dòng **Có số trong chữ Nhật, nên kiểm tra lại.** hiện trong khung khi `has_doubtful_numbers` đúng.
+  - Dòng **Có số trong chữ Nhật, nên kiểm tra lại.** hiện trong khung khi `has_doubtful_numbers` đúng. Khi `Reading::has_small_japanese` đúng thì thay bằng lời nhắc phóng to trang rồi chụp lại.
   - Vùng tô: vẽ `reading` lên canvas, màu `accent`, độ đậm 0.17; không đi qua `render::flatten`.
   - **Xem và sửa** trên thẻ mở cửa sổ sửa với khung chữ mở sẵn: `Editor::open` thêm tham số `tool: Tool`; mọi chỗ gọi khác truyền `Tool::Select`.
   - Mỗi lần đọc kiểm tra `files::installed` trong `Task` như Task 7.
   - Các trạng thái khác trong khung: chưa có ngôn ngữ → nút **Tải bộ đọc chữ** gửi `Request::AddLanguages`; rỗng → **Không tìm thấy chữ**; lỗi và quá lớn dùng câu chữ của spec mục 2.4.
   - `App` nhận `Request::AddLanguages` → mở thẻ `Languages`, `text_image` để trống; tải xong gọi `languages_changed` cho mọi cửa sổ sửa.
-- [ ] **Step 4:** `cargo test`, `fmt`, `clippy` → PASS.
+- [x] **Step 4:** `cargo test`, `fmt`, `clippy` → PASS.
 - [ ] **Step 5: Commit** `feat: read and correct text in the editor`
 
 **Dừng: người dùng thử** mục 2.2 và 2.3 của spec, gõ sửa bằng UniKey, che rồi đọc, dán bảng vào Google Sheets, màn hình phóng 150%.
