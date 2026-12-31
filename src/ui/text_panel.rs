@@ -153,9 +153,13 @@ impl TextPanel {
             .collect();
         self.has_small_japanese = reading.has_small_japanese();
         let text = reading.text();
-        self.edit = TextEdit::new(&text);
-        self.edit.go_to_utf16(0, false);
+        self.set_text(&text);
         Some(text)
+    }
+
+    pub fn set_text(&mut self, text: &str) {
+        self.edit = TextEdit::new(text);
+        self.edit.go_to_utf16(0, false);
     }
 
     pub fn offer_languages(&mut self, folder: &Path) {

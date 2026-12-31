@@ -303,7 +303,7 @@ pub fn write_captured_text(owner: WindowRef, text: &str) -> Result<()>;   // nh�
 
 - [ ] **Step 1: Viết test** `three_buttons_fit_beside_the_thumbnail`: ở tỉ lệ 1.0, 1.25, 1.5, ba nút không chồng nhau, nằm trong thẻ, và `hit` ở giữa mỗi nút trả đúng `Target::Save`, `Pin`, `ReadText`.
 - [ ] **Step 2:** `cargo test ui::popup` → FAIL.
-- [ ] **Step 3: Viết.** `popup::CARD_WIDTH = 362`; nút **Lấy chữ** bên phải **Ghim**. `PopupClosed` với `Next::ReadText` mở cửa sổ sửa như `Next::Edit`, nhưng với `Start::ReadingText`.
+- [ ] **Step 3: Viết.** `popup::CARD_WIDTH = 362`; nút **Lấy chữ** bên phải **Ghim**. `PopupClosed` với `Next::ReadText` mở cửa sổ sửa như `Next::Edit`, nhưng với `Start::ReadingText`. Khi chữ đã được nhớ từ lần trước, `show_text_again` phải ghi chữ vào clipboard nếu `copies_result`.
 - [ ] **Step 4:** `cargo test` → PASS.
 - [ ] **Step 5: Commit** `feat: read text from the preview card`
 

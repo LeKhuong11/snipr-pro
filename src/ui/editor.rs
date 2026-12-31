@@ -17,7 +17,7 @@ use crate::config::layout::annotation::WIDTHS;
 use crate::config::layout::editor::*;
 use crate::config::layout::text_panel::{EDGE_REACH, GRIP_HEIGHT, GRIP_WIDTH, NARROWEST, WIDEST};
 use crate::config::layout::toolbar::{BOTTOM_HEIGHT, MIN_WIDTH, TOP_HEIGHT};
-use crate::document::{Background, Document, Edits};
+use crate::document::{Background, Document, Edits, ReadText, TextSource};
 use crate::export;
 use crate::geometry::{Point, Rect};
 use crate::image::Image;
@@ -187,14 +187,6 @@ enum Action {
 /// `None` when the engine is missing or damaged.
 type Answer = Option<(std::result::Result<Reading, Failure>, Vec<Language>)>;
 
-/// All that decides which text can be read.
-#[derive(Clone, PartialEq)]
-struct Source {
-    redactions: Vec<Annotation>,
-    /// The part of the image that is read.
-    area: Rect,
-}
-
 /// Reading the text in the image.
 #[derive(Default)]
 struct TextReader {
@@ -203,7 +195,7 @@ struct TextReader {
     /// What the user chose to read; `None` for the whole image.
     chosen: Option<Rect>,
     /// What was read last. Another one means that the text is outdated.
-    source: Option<Source>,
+    source: Option<TextSource>,
     task: Option<Task<Answer>>,
     /// Whether the text goes to the clipboard as soon as it is there.
     copies_result: bool,
@@ -344,6 +336,7 @@ impl State {
         window.stop_timer();
         window.hide();
         self.closed.set(true);
+        self.keep_changed_text();
         match self.document.take() {
             Some(document) => self.shared.request(Request::Keep(document)),
             None => self.shared.notify(),
@@ -616,6 +609,7 @@ impl State {
 
     /// Drops the text and whatever is still being read.
     fn close_panel(&mut self) {
+        self.keep_changed_text();
         self.text = TextReader::default();
         if self.tool == Tool::Read {
             self.tool = Tool::Select;
@@ -623,7 +617,17 @@ impl State {
         self.place_image();
     }
 
-    /// Reads again when the image changed in a way that matters.
+    /// Before the panel shows something else, or nothing any more.
+    fn keep_changed_text(&mut self) {
+        if let (Some(document), Some(panel), Some(source)) =
+            (&mut self.document, &self.text.panel, &self.text.source)
+            && !panel.found.is_empty()
+        {
+            document.change_read_text(source, panel.edit.text());
+        }
+    }
+
+    /// Shows other text when the image changed in a way that matters.
     fn refresh_text(&mut self, window: WindowRef) {
         let Some(document) = &self.document else {
             return;
@@ -633,25 +637,43 @@ impl State {
         }
         let crop = document.crop();
         self.text.chosen = self.text.chosen.and_then(|area| area.intersect(&crop));
-        let is_redaction = |a: &&Annotation| matches!(a.shape, Shape::Redact(..));
-        let source = Source {
-            redactions: document
-                .annotations()
-                .iter()
-                .filter(is_redaction)
-                .cloned()
-                .collect(),
-            area: self.text.chosen.unwrap_or(crop),
-        };
+        let source = document.text_source(self.text.chosen);
         if self.text.source.as_ref() == Some(&source) {
             return;
         }
+        self.keep_changed_text();
         if self.text.source.replace(source).is_some() {
             // Only what was captured is copied without asking.
             self.text.copies_result = false;
         }
-        self.start_reading(window);
+        if !self.show_text_again() {
+            self.start_reading(window);
+        }
         window.redraw();
+    }
+
+    /// Shows what was read before from the same source. Returns whether there was
+    /// any; with other languages than now, it does not count.
+    fn show_text_again(&mut self) -> bool {
+        let (Some(document), Some(panel), Some(source)) =
+            (&self.document, &mut self.text.panel, &self.text.source)
+        else {
+            return false;
+        };
+        let is_current = |read: &&ReadText| {
+            files::folder().is_some_and(|folder| files::present(&folder) == read.languages)
+        };
+        let Some(read) = document.read_text(source).filter(is_current) else {
+            return false;
+        };
+        self.text.task = None;
+        panel.start_reading(self.text.chosen.is_some());
+        let corner = render::corner(source.area);
+        let text = panel.finish_reading(Ok(read.reading.clone()), read.languages.clone(), corner);
+        if text.is_some() {
+            panel.set_text(&read.text);
+        }
+        true
     }
 
     fn start_reading(&mut self, window: WindowRef) {
@@ -686,9 +708,28 @@ impl State {
             self.offer_languages(window);
             return Ok(());
         };
-        let (Some(panel), Some(source)) = (&mut self.text.panel, &self.text.source) else {
+        self.finish_reading(window, result, languages)
+    }
+
+    fn finish_reading(
+        &mut self,
+        window: WindowRef,
+        result: std::result::Result<Reading, Failure>,
+        languages: Vec<Language>,
+    ) -> Result<()> {
+        let (Some(document), Some(panel), Some(source)) =
+            (&mut self.document, &mut self.text.panel, &self.text.source)
+        else {
             return Ok(());
         };
+        if let Ok(reading) = &result {
+            let read = ReadText {
+                reading: reading.clone(),
+                languages: languages.clone(),
+                text: reading.text(),
+            };
+            document.keep_read_text(source.clone(), read);
+        }
         let has_failed = result.is_err();
         let text = panel.finish_reading(result, languages, render::corner(source.area));
         // Still wanted when the user tries again.
@@ -1883,17 +1924,17 @@ mod tests {
         state.selected = None;
         state.choose_tool(Tool::Read);
         state.refresh_text(owner.handle());
-        finish(&mut state);
+        finish(&mut state, owner.handle());
         (state, owner)
     }
 
     /// Ends the reading without the engine.
-    fn finish(state: &mut State) {
+    fn finish(state: &mut State, window: WindowRef) {
         state.text.task = None;
         let tsv = "5\t1\t1\t1\t1\t1\t10\t10\t50\t20\t95\tsecret\n";
         let result = Ok(Reading::parse(tsv, 1, 30.0));
-        let panel = state.text.panel.as_mut().unwrap();
-        panel.finish_reading(result, Language::ALL.to_vec(), Point::default());
+        let languages = files::present(&files::folder().unwrap());
+        state.finish_reading(window, result, languages).unwrap();
     }
 
     fn shown_text(state: &State) -> String {
@@ -1920,14 +1961,13 @@ mod tests {
         assert!(shown_text(&state) == "secret" && state.text.task.is_none());
 
         type Change = fn(&mut State);
-        let changes: [Change; 4] = [
+        let changes: [Change; 3] = [
             |s| {
                 annotate(
                     s,
                     Shape::Redact(Rect::new(0, 0, 100, 100), Redaction::Mosaic),
                 )
             },
-            |s| s.undo_or_redo(Document::undo),
             |s| {
                 let document = s.document.as_mut().unwrap();
                 document.edit(|edits| edits.crop = Rect::new(0, 0, 90, 90));
@@ -1935,7 +1975,7 @@ mod tests {
             |s| s.text.chosen = Some(Rect::new(0, 0, 50, 50)),
         ];
         for change in changes {
-            finish(&mut state);
+            finish(&mut state, window);
             state.text.copies_result = true;
             change(&mut state);
             state.refresh_text(window);
@@ -1943,6 +1983,76 @@ mod tests {
             assert!(state.text.panel.as_ref().unwrap().found.is_empty());
             assert!(state.text.task.is_some() && !state.text.copies_result);
         }
+    }
+
+    #[test]
+    fn what_was_read_before_is_not_read_again() {
+        let (mut state, owner) = reading();
+        let window = owner.handle();
+        let is_shown = |state: &State, text: &str| {
+            let is_found = !state.text.panel.as_ref().unwrap().found.is_empty();
+            shown_text(state) == text && is_found && state.text.task.is_none()
+        };
+        // With what the user typed into it.
+        state.text.panel.as_mut().unwrap().edit.insert("my ");
+        state.close_panel();
+        state.choose_tool(Tool::Read);
+        state.refresh_text(window);
+        assert!(is_shown(&state, "my secret"));
+
+        let redaction = Shape::Redact(Rect::new(0, 0, 100, 100), Redaction::Solid);
+        annotate(&mut state, redaction);
+        state.refresh_text(window);
+        assert!(shown_text(&state).is_empty() && state.text.task.is_some());
+        state.undo_or_redo(Document::undo);
+        state.refresh_text(window);
+        assert!(is_shown(&state, "my secret"));
+
+        state.text.chosen = Some(Rect::new(0, 0, 50, 50));
+        state.refresh_text(window);
+        assert!(state.text.task.is_some());
+        finish(&mut state, window);
+        state.text.chosen = None;
+        state.refresh_text(window);
+        assert!(is_shown(&state, "my secret"));
+
+        // Also when the image is opened again later.
+        let document = state.document.take().unwrap();
+        state.text = TextReader::default();
+        state.show(document);
+        state.text.panel = Some(TextPanel::new());
+        state.refresh_text(window);
+        assert!(is_shown(&state, "my secret"));
+    }
+
+    #[test]
+    fn new_languages_and_failures_are_read_again() {
+        let (mut state, owner) = reading();
+        let window = owner.handle();
+        let reopen = |state: &mut State| {
+            state.close_panel();
+            state.choose_tool(Tool::Read);
+            state.refresh_text(window);
+            state.text.task.is_some()
+        };
+        assert!(!reopen(&mut state));
+        let mut languages = files::present(&files::folder().unwrap());
+        languages.push(Language::English);
+        let result = Ok(Reading::default());
+        state.finish_reading(window, result, languages).unwrap();
+        assert!(reopen(&mut state));
+
+        let (mut state, owner) = reading();
+        let window = owner.handle();
+        state.text.chosen = Some(Rect::new(0, 0, 50, 50));
+        state.refresh_text(window);
+        let failed = Err(Failure::Engine);
+        state.finish_reading(window, failed, Vec::new()).unwrap();
+        state.text.chosen = None;
+        state.refresh_text(window);
+        state.text.chosen = Some(Rect::new(0, 0, 50, 50));
+        state.refresh_text(window);
+        assert!(state.text.task.is_some());
     }
 
     #[test]

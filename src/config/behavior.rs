@@ -15,6 +15,8 @@ pub const POPUP_LEAVE_FRAMES: i32 = 15;
 
 /// How many images the tray menu offers to reopen.
 pub const RECENT_LIMIT: usize = 5;
+/// How many parts of an image keep the text that was read in them.
+pub const READ_TEXTS_LIMIT: usize = 10;
 /// Long scroll captures would otherwise use hundreds of megabytes.
 pub const RECENT_MAX_BYTES: usize = 96 * 1024 * 1024;
 

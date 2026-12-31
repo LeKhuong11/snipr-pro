@@ -64,7 +64,8 @@ Mọi thứ về lấy chữ nằm trong khung này. Không có thẻ nào ở g
 
 ## 3. Quy tắc quan trọng
 
-- **Phần đã che không bao giờ được đọc.** Bộ đọc chỉ nhận ảnh đã áp các vùng che và đã cắt. Che thêm, undo hoặc cắt ảnh khi khung chữ đang mở thì đọc lại ngay; chữ đã sửa tay trong khung sẽ mất. **[Đề xuất]**
+- **Phần đã che không bao giờ được đọc.** Bộ đọc chỉ nhận ảnh đã áp các vùng che và đã cắt. Che thêm hoặc cắt ảnh khi khung chữ đang mở thì đọc lại ngay. **[Đề xuất]**
+- **Phần đã đọc rồi thì không đọc lại.** Mỗi ảnh nhớ chữ của 10 phần đọc gần nhất, kèm chữ đã sửa tay. Đóng rồi mở lại khung, undo vùng che, chọn lại vùng cũ hoặc mở lại ảnh gần đây thì chữ hiện ngay. Chỉ dùng lại khi vùng đọc, các vùng che và ngôn ngữ đã tải đều giống hệt; lần đọc lỗi không được nhớ. Chỉ nằm trong bộ nhớ, mất khi thoát app. **[Bạn]**
 - Chú thích khác (mũi tên, chữ, highlight) không được đưa vào ảnh để đọc, vì chúng đè lên chữ.
 - **Chữ lấy từ ảnh chưa che** (mục 2.1, 2.2) vào `Win+V` nhưng không đồng bộ lên cloud, giống ảnh gốc. Chữ copy từ cửa sổ sửa thì không hạn chế, giống ảnh đã sửa.
 - **Không đè lên chữ vừa copy.** Cửa sổ sửa đang tự copy ảnh khi mất focus. Sau khi bấm **Copy chữ**, app coi như bản sửa hiện tại đã copy, nên chuyển sang app khác để dán vẫn ra chữ. Sửa thêm vào ảnh thì việc tự copy ảnh hoạt động lại như cũ.
