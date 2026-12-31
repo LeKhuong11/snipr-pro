@@ -1,6 +1,7 @@
 //! Reads text from pictures with Tesseract, which runs as a separate program.
 
 pub mod engine;
+pub mod files;
 pub mod prepare;
 pub mod reading;
 

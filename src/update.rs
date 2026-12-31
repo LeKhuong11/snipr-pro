@@ -207,7 +207,7 @@ fn parse_version(text: &str) -> Option<[u32; 3]> {
     parts?.try_into().ok()
 }
 
-fn from_hex(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn from_hex(text: &str) -> Option<Vec<u8>> {
     let digits: Option<Vec<u32>> = text.chars().map(|c| c.to_digit(16)).collect();
     let digits = digits?;
     let (pairs, rest) = digits.as_chunks::<2>();

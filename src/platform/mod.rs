@@ -3,6 +3,7 @@
 pub mod autostart;
 pub mod capture;
 pub mod clipboard;
+pub mod compression;
 pub mod crypto;
 pub mod d2d;
 pub mod decode;
