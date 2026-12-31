@@ -53,6 +53,8 @@
 | `src/platform/compression.rs` (mới) | Giải nén LZMS bằng Windows |
 | `src/task.rs` (mới) | Việc chạy ở luồng khác, có thể bỏ kết quả |
 | `src/ui/text_card.rs` (mới) | Các thẻ ở mục 2.4 của spec |
+| `src/ui/card/` (`mod.rs`, `layout.rs`, `window.rs`) | Cách vẽ, sắp chỗ và cửa sổ dùng chung cho thẻ báo bản mới và các thẻ chữ |
+| `src/text_reader.rs` (mới) | Luồng lấy chữ: ảnh, thẻ, lượt đọc và lượt tải |
 | `src/ui/text_panel.rs` (mới) | Khung chữ trong cửa sổ sửa |
 | `.github/workflows/ocr.yml`, `ocr/build.ps1`, `ocr/pack.ps1` (mới) | Build, đo, phát hành bộ đọc |
 | `tests/ocr/` (mới) | 27 ảnh mẫu và `truth.json`: 20 ảnh chép từ nhánh `ocr-trial`, thêm 7 bảng có chữ Nhật (ảnh bịa) |
@@ -166,8 +168,8 @@ pub fn read(folder: &Path, image: &Image, languages: &[Language]) -> Result<Read
 - [x] **Step 6: Viết `ocr/pack.ps1`.** Nén từng file bằng `Compress` của `cabinet.dll` (LZMS, số hiệu 5) thành `<tên>.lzms`; in bảng Rust `File { name, packed_size, size, packed_hash, hash }` ra thông báo của lần chạy, để chép vào `files.rs`. Mỗi lần build ra một exe khác nhau, nên chỉ chép bảng của lần chạy theo tag `ocr-1`.
 - [x] **Step 7: Viết `ocr.yml`.** Chạy khi push nhánh `ocr-build` hoặc tag `ocr-*`. Một job: build → `cargo test --release -- --ignored accuracy_of_the_released_engine` với `SNIPR_OCR_DIR` → pack → tải lên artifact. Job `publish` chỉ chạy với tag, quyền `contents: write`, dùng đúng artifact đã đo: `gh release create $tag … --verify-tag --latest=false`, kèm `LICENSES.txt`. Các action khoá theo mã commit như `build.yml`.
 - [x] **Step 8:** Trong `scripts/publish.ps1`, thêm `--latest` vào `gh release create`, để bản app luôn là bản Latest.
-- [ ] **Step 9: Hỏi người dùng** rồi push nhánh `ocr-build`. Kết quả cần: test đo PASS. Không đạt ngưỡng thì dừng và báo số đo, không hạ ngưỡng.
-- [ ] **Step 10: Commit** `feat: build and measure the text recognition engine`
+- [x] **Step 9: Hỏi người dùng** rồi push nhánh `ocr-build`. Kết quả cần: test đo PASS. Không đạt ngưỡng thì dừng và báo số đo, không hạ ngưỡng.
+- [x] **Step 10: Commit** `feat: build and measure the text recognition engine`
 
 **Dừng: báo người dùng độ chính xác, dung lượng, thời gian. Xin đồng ý phát hành tag `ocr-1`.** Sau khi phát hành, kiểm tra `releases/latest/download/update.txt` và `snipr-pro.msi` vẫn trỏ về bản app.
 
@@ -192,7 +194,7 @@ pub fn install(folder: &Path, languages: &[Language], progress: &AtomicU32) -> R
 pub fn megabytes(bytes: usize) -> String;                              // "4,9 MB"
 ```
 
-- [ ] **Step 1: Viết test**, với `install_with(folder, files, get, progress)` nhận bảng file và hàm tải giả:
+- [x] **Step 1: Viết test**, với `install_with(folder, files, get, progress)` nhận bảng file và hàm tải giả:
   - `only_missing_files_are_downloaded`: file đã đúng mã thì `get` không được gọi cho nó.
   - `a_file_with_the_wrong_hash_is_never_kept`: sai `packed_hash` → `Err`, `decompress` không được gọi, thư mục không có file mới.
   - `a_failed_download_keeps_what_is_done`: file thứ hai lỗi → file thứ nhất còn; gọi lại chỉ tải phần thiếu.
@@ -201,10 +203,10 @@ pub fn megabytes(bytes: usize) -> String;                              // "4,9 M
   - `sizes_are_shown_the_vietnamese_way`: `4_900_000 → "4,9 MB"`.
   - `decompress` với dữ liệu mẫu nén sẵn trong test; dữ liệu cụt hoặc sai `size` → `Err`.
   - `#[ignore] the_released_files_install`: tải thật `ocr-1` vào thư mục tạm rồi `installed` ra đủ ba thứ tiếng.
-- [ ] **Step 2:** `cargo test ocr::files platform::compression` → FAIL.
-- [ ] **Step 3: Viết.** Đường dẫn `/LeKhuong11/snipr-pro/releases/download/ocr-1/<tên>.lzms`. Kiểm tra `packed_hash` trước khi giải nén, `hash` sau khi giải nén; ghi `<tên>.new` rồi đổi tên. Giới hạn của `http::get` là `packed_size`.
-- [ ] **Step 4:** Test thường → PASS. `cargo test -- --ignored the_released_files_install` → PASS (cần mạng, chỉ đụng thư mục tạm).
-- [ ] **Step 5: Commit** `feat: download and verify the text recognition files`
+- [x] **Step 2:** `cargo test ocr::files platform::compression` → FAIL.
+- [x] **Step 3: Viết.** Đường dẫn `/LeKhuong11/snipr-pro/releases/download/ocr-1/<tên>.lzms`. Kiểm tra `packed_hash` trước khi giải nén, `hash` sau khi giải nén; ghi `<tên>.new` rồi đổi tên. Giới hạn của `http::get` là `packed_size`.
+- [x] **Step 4:** Test thường → PASS. `cargo test -- --ignored the_released_files_install` → PASS (cần mạng, chỉ đụng thư mục tạm).
+- [x] **Step 5: Commit** `feat: download and verify the text recognition files`
 
 ### Task 6: Các thẻ
 
@@ -216,7 +218,8 @@ pub enum Content {
     /// Languages with their size and whether they start out ticked.
     Languages { is_first: bool, engine_size: usize, choices: Vec<(Language, usize, bool)> },
     Downloading(Arc<AtomicU32>),
-    DownloadFailed,
+    /// Kèm ngôn ngữ đã chọn, để **Thử lại** trả về `Choice::Download`.
+    DownloadFailed(Vec<Language>),
     Reading,
     Copied { text: String, languages: Vec<Language> },
     NothingFound,
@@ -226,23 +229,23 @@ pub enum Content {
 pub enum Choice { Close, Download(Vec<Language>), Retry, Edit, AddLanguages }   // Clone, Debug, PartialEq
 pub struct TextCard;
 impl TextCard {
-    pub fn show(graphics: Rc<Graphics>, owner: WindowRef, content: &Content, monitor: &Monitor) -> Result<Self>;
-    pub fn choice(&self) -> Choice;
+    pub fn show(graphics: Rc<Graphics>, owner: WindowRef, content: Content, monitor: &Monitor) -> Result<Self>;
+    pub fn choice(&self) -> Option<Choice>;                // None khi thẻ còn mở
     pub fn is(&self, window: WindowRef) -> bool;
 }
 ```
 
-- [ ] **Step 1: Viết test**, theo mẫu của `update_card.rs`:
+- [x] **Step 1: Viết test**, theo mẫu của `update_card.rs`:
   - `everything_fits_on_the_card_at_common_scales` cho mọi `Content` ở tỉ lệ 1.0, 1.25, 1.5, 2.0.
   - `buttons_answer_where_they_are_drawn`.
   - `the_download_button_shows_the_ticked_total`: bỏ tích và tích lại thì chữ trên nút đổi; không tích gì thì nút không bấm được.
   - `japanese_numbers_add_a_warning`: `Copied` có `has_doubtful_numbers` thì thẻ có dòng nhắc, không thì không.
   - `the_excerpt_has_whole_lines`: 10 dòng dài, có `\t` → đúng 3 dòng, không dòng nào rộng hơn thẻ.
   - `#[ignore] pictures_of_text_cards`: xuất ảnh sáng và tối để xem.
-- [ ] **Step 2:** `cargo test ui::text_card` → FAIL.
-- [ ] **Step 3: Viết.** Tiêu đề, câu chữ và nút theo bảng ở spec mục 2.4. Dùng `card::draw_back`, `draw_button`, `draw_close`. `TEXT_CARD_VISIBLE_MS = 12_000` cho các thẻ tự đóng; rê chuột vào thì dừng đếm. Popup ảnh sẽ rộng ra ở Task 8, nên `update_card` cần hằng `CARD_WIDTH = 320` riêng trong `layout::update_card` để không đổi theo; thẻ chữ dùng `layout::text_card::CARD_WIDTH = 362`.
-- [ ] **Step 4:** Test → PASS. Xem ảnh xuất ra, so với bản bấm thử.
-- [ ] **Step 5: Commit** `feat: add cards for reading text`
+- [x] **Step 2:** `cargo test ui::text_card` → FAIL.
+- [x] **Step 3: Viết.** Tiêu đề, câu chữ và nút theo bảng ở spec mục 2.4. Dùng `card::draw_back`, `draw_button`, `draw_close`. `TEXT_CARD_VISIBLE_MS = 12_000` cho các thẻ tự đóng; rê chuột vào thì dừng đếm. Popup ảnh sẽ rộng ra ở Task 8, nên `update_card` cần hằng `CARD_WIDTH = 320` riêng trong `layout::update_card` để không đổi theo; thẻ chữ dùng `layout::text_card::CARD_WIDTH = 362`.
+- [x] **Step 4:** Test → PASS. Xem ảnh xuất ra, so với bản bấm thử.
+- [x] **Step 5: Commit** `feat: add cards for reading text`
 
 ### Task 7: Chế độ Lấy chữ khi chụp
 
@@ -262,24 +265,24 @@ impl<T: Send + 'static> Task<T> {
 pub fn write_captured_text(owner: WindowRef, text: &str) -> Result<()>;   // như write_text, chặn cloud
 ```
 
-- [ ] **Step 1: Viết test**
+- [x] **Step 1: Viết test**
   - `selection.rs`: `text_mode_selects_like_a_capture`: kéo, bấm cửa sổ, `WholeMonitor` đều cho `Outcome::Text` với cùng vùng như `Mode::Capture`.
   - `overlay.rs`: `toolbar_buttons_fit_the_opening_monitor` thêm kiểm tra thứ tự Capture, Scroll, Text, Color, Close, và thanh vừa màn hình 1366 px ở tỉ lệ 1.25.
   - `task.rs`: `a_result_is_taken_once`; `a_dropped_task_does_not_deliver`.
   - `app.rs`: tách phần quyết định thành hàm thuần `fn after_reading(result: Result<Reading, Failure>) -> (Option<String>, Content)`; test `only_found_text_reaches_the_clipboard` cho bốn trường hợp: có chữ → `Some`; rỗng, `TooLarge`, `Engine` → `None`.
-- [ ] **Step 2:** `cargo test` → các test mới FAIL.
-- [ ] **Step 3: Viết.**
+- [x] **Step 2:** `cargo test` → các test mới FAIL.
+- [x] **Step 3: Viết.**
   - Bỏ `#[allow(dead_code)]` trước `mod ocr;` trong `src/main.rs`.
   - Thanh chụp: mục **Lấy chữ** rộng 100, icon `Icon::ReadText` mới; phím `T` bật/tắt như `C`. Gợi ý: `Kéo chọn vùng có chữ  ·  Bấm chọn cửa sổ  ·  Enter cả màn hình  ·  Esc hủy`.
-  - `App` giữ `text_card: RefCell<Option<TextCard>>`, `text_image: RefCell<Option<(Rc<Image>, Monitor)>>`, `reading: RefCell<Option<Task<_>>>`, `download: RefCell<Option<Task<_>>>`.
-  - `fn read_text(&self, window, image: Rc<Image>, monitor: Monitor)`: chưa có ngôn ngữ → thẻ `Languages`; có rồi → thẻ `Reading` và `Task` gọi `engine::read`. Trong `Task`, kiểm tra `files::installed` ngay trước khi đọc; rỗng → quay về thẻ `Languages`.
+  - `src/text_reader.rs`: `TextReader` giữ một `Job` (ảnh, thẻ, lượt đọc) và một `Download`. Bỏ `Job` là đóng thẻ và bỏ luôn kết quả; `App` chỉ giữ `text_reader`.
+  - `TextReader::read(picture)`: chưa có ngôn ngữ → thẻ `Languages`; có rồi → thẻ `Reading` và `Task` gọi `engine::read`. Trong `Task`, kiểm tra `files::installed` ngay trước khi đọc; rỗng → quay về thẻ `Languages`.
   - `Event::Woken` xử lý cả bản cập nhật lẫn hai `Task`.
-  - Đóng thẻ hoặc bắt đầu chụp mới: bỏ `text_image` và `reading`. `download` vẫn chạy; xong mà không còn `text_image` thì không đọc gì.
+  - Đóng thẻ hoặc bắt đầu chụp mới: bỏ `Job`. `Download` vẫn chạy; xong mà không còn thẻ đang chờ nó thì không đọc gì.
   - Chọn sẵn ngôn ngữ: `files::present`, nếu rỗng thì Tiếng Việt và English.
   - `Outcome::Text`: thêm ảnh vào `recent`, không ghi ảnh vào clipboard. **Xem và sửa** và **Mở ảnh** lấy lại document bằng `recent.take_image` như `Next::Edit`.
-  - `try_capture` ẩn `text_card` giống `popup`; `arrange_card` nhường khi có một trong hai.
-- [ ] **Step 4:** `cargo test`, `fmt`, `clippy` → PASS. `cargo test --release -- --ignored --nocapture overlay_opens_fast` → vẫn dưới 100 ms (test này chớp màn hình, báo người dùng trước).
-- [ ] **Step 5: Commit** `feat: copy text straight from the screen`
+  - `try_capture` gọi `text_reader.cancel()` giống như đóng `popup`; `arrange_card` nhường khi có một trong hai.
+- [x] **Step 4:** `cargo test`, `fmt`, `clippy` → PASS. `cargo test --release -- --ignored --nocapture overlay_opens_fast` → vẫn dưới 100 ms (test này chớp màn hình, báo người dùng trước).
+- [x] **Step 5: Commit** `feat: copy text straight from the screen`
 
 **Dừng: người dùng thử** tải lần đầu, để sau, rút mạng giữa chừng, đóng thẻ khi đang tải, ba thứ tiếng, vùng không có chữ.
 
@@ -295,7 +298,7 @@ pub fn write_captured_text(owner: WindowRef, text: &str) -> Result<()>;   // nh�
 
 - [ ] **Step 1: Viết test** `three_buttons_fit_beside_the_thumbnail`: ở tỉ lệ 1.0, 1.25, 1.5, ba nút không chồng nhau, nằm trong thẻ, và `hit` ở giữa mỗi nút trả đúng `Target::Save`, `Pin`, `ReadText`.
 - [ ] **Step 2:** `cargo test ui::popup` → FAIL.
-- [ ] **Step 3: Viết.** `popup::CARD_WIDTH = 362`; nút **Lấy chữ** bên phải **Ghim**. `PopupClosed` với `Next::ReadText` gọi `read_text(window, popup.image, popup.monitor)`.
+- [ ] **Step 3: Viết.** `popup::CARD_WIDTH = 362`; nút **Lấy chữ** bên phải **Ghim**. `PopupClosed` với `Next::ReadText` gọi `text_reader.read(Picture { image, monitor })`.
 - [ ] **Step 4:** `cargo test` → PASS.
 - [ ] **Step 5: Commit** `feat: read text from the preview card`
 

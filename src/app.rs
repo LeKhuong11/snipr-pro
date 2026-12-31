@@ -15,6 +15,7 @@ use crate::recent::Recent;
 use crate::selection::Outcome;
 use crate::settings;
 use crate::stitch::Stitch;
+use crate::text_reader::{Picture, TextReader};
 use crate::ui::editor::Editor;
 use crate::ui::overlay::{self, Overlay, Snapshot};
 use crate::ui::pin::Pin;
@@ -50,6 +51,7 @@ struct App {
     tray: Tray,
     popup: RefCell<Option<Popup>>,
     update_card: RefCell<Option<UpdateCard>>,
+    text_reader: TextReader,
     editors: RefCell<Vec<Editor>>,
     pins: RefCell<Vec<Pin>>,
     recent: RefCell<Recent>,
@@ -59,8 +61,15 @@ struct App {
 }
 
 impl App {
-    fn new(graphics: Rc<Graphics>, tray: Tray, shared: Rc<Shared>, updater: Updater) -> Self {
+    fn new(
+        graphics: Rc<Graphics>,
+        window: WindowRef,
+        tray: Tray,
+        shared: Rc<Shared>,
+        updater: Updater,
+    ) -> Self {
         Self {
+            text_reader: TextReader::new(graphics.clone(), window),
             graphics,
             tray,
             popup: RefCell::default(),
@@ -98,9 +107,9 @@ pub fn run(is_updated: bool) -> Result<End> {
     } else if !is_updated {
         tray.notify(RUNNING);
     }
-    let mut updater = Updater::new(window.handle().update_sender());
+    let mut updater = Updater::new(window.handle().waker());
     updater.watch();
-    let new = App::new(graphics, tray, shared, updater);
+    let new = App::new(graphics, window.handle(), tray, shared, updater);
     if is_updated {
         // Only the number shown in Windows Settings depends on it.
         let _ = installed::show_version(update::VERSION);
@@ -122,6 +131,8 @@ impl App {
         if self.updater.take_change() {
             self.show_update_state(window);
         }
+        // Like the updater's, its messages are lost while the app is busy.
+        self.report_reading(self.text_reader.take_results());
         self.arrange_card();
     }
 
@@ -141,13 +152,14 @@ impl App {
                 if let Some(card) = card {
                     return self.after_card(card.choice());
                 }
+                let picture = self.report_reading(self.text_reader.card_closed(closed));
+                if let Some(Picture { image, monitor }) = picture.flatten() {
+                    return self.edit_recent(&image, &monitor);
+                }
                 let popup = self.popup.borrow_mut().take_if(|popup| popup.is(closed));
                 let Some(popup) = popup else { return };
                 match popup.next() {
-                    Some(Next::Edit) => {
-                        let document = self.recent.borrow_mut().take_image(&popup.image);
-                        self.open_editor(document, &popup.monitor);
-                    }
+                    Some(Next::Edit) => self.edit_recent(&popup.image, &popup.monitor),
                     Some(Next::Pin) => self.pin(popup.image.clone(), popup.center),
                     None => {}
                 }
@@ -278,11 +290,20 @@ impl App {
         }
     }
 
-    /// The popup after a capture uses the same corner and goes first.
+    /// What belongs to a capture uses the same corner and goes first.
     fn arrange_card(&self) {
         if let Some(card) = &*self.update_card.borrow() {
-            card.set_visible(self.popup.borrow().is_none());
+            card.set_visible(self.popup.borrow().is_none() && !self.text_reader.is_busy());
         }
+    }
+
+    fn report_reading<T>(&self, result: Result<T>) -> Option<T> {
+        result
+            .inspect_err(|e| {
+                self.tray
+                    .notify(&format!("Không lấy được chữ. {}", e.message()));
+            })
+            .ok()
     }
 
     fn after_card(&self, choice: Choice) {
@@ -350,6 +371,11 @@ impl App {
         }
     }
 
+    fn edit_recent(&self, image: &Rc<Image>, monitor: &Monitor) {
+        let document = self.recent.borrow_mut().take_image(image);
+        self.open_editor(document, monitor);
+    }
+
     fn open_editor(&self, document: Option<Document>, monitor: &Monitor) {
         let (graphics, shared) = (self.graphics.clone(), self.shared.clone());
         match Editor::open(graphics, shared, document, monitor) {
@@ -379,11 +405,12 @@ impl App {
     fn try_capture(&self, window: WindowRef) -> Result<()> {
         let previous = window::foreground();
         let popup = self.popup.take();
+        let was_reading = self.text_reader.cancel();
         let card = self.update_card.borrow();
         if let Some(card) = &*card {
             card.set_visible(false);
         }
-        if popup.is_some() || card.is_some() {
+        if popup.is_some() || was_reading || card.is_some() {
             // Destroying a popup only takes effect on the next screen update.
             drop(popup);
             window::wait_for_screen_update();
@@ -394,6 +421,10 @@ impl App {
         match outcome {
             Outcome::Area(area) => match snapshot.image.crop(area) {
                 Some(image) => self.deliver(window, image, area.center(), &snapshot),
+                None => Ok(()),
+            },
+            Outcome::Text(area) => match snapshot.image.crop(area) {
+                Some(image) => self.read_text(image, area.center(), &snapshot),
                 None => Ok(()),
             },
             Outcome::Color(at) => match snapshot.image.hex_color(at) {
@@ -451,6 +482,23 @@ impl App {
         Ok(())
     }
 
+    /// Copies only the text; the picture can be opened from the recent images.
+    fn read_text(&self, image: Image, center: Point, snapshot: &Snapshot) -> Result<()> {
+        let image = self.keep(image);
+        match snapshot.monitor_at(snapshot.on_screen(center)) {
+            Some(&monitor) => self.text_reader.read(Picture { image, monitor }),
+            None => Ok(()),
+        }
+    }
+
+    /// Adds a capture to the recent images.
+    fn keep(&self, image: Image) -> Rc<Image> {
+        let image = Rc::new(image);
+        let document = Document::new(image.clone(), process::clock_time());
+        self.recent.borrow_mut().add(document);
+        image
+    }
+
     /// Copies the capture, then shows the popup on the monitor it came from.
     fn deliver(
         &self,
@@ -460,19 +508,9 @@ impl App {
         snapshot: &Snapshot,
     ) -> Result<()> {
         let copied = clipboard::write_capture(window, &image).is_ok();
-        let image = Rc::new(image);
-        let document = Document::new(image.clone(), process::clock_time());
-        self.recent.borrow_mut().add(document);
-        let center = Point {
-            x: center.x + snapshot.origin.x,
-            y: center.y + snapshot.origin.y,
-        };
-        let monitors = &snapshot.monitors;
-        let monitor = monitors
-            .iter()
-            .find(|m| m.area.contains(center))
-            .or(monitors.first());
-        if let Some(monitor) = monitor {
+        let image = self.keep(image);
+        let center = snapshot.on_screen(center);
+        if let Some(monitor) = snapshot.monitor_at(center) {
             let popup = Popup::show(
                 self.graphics.clone(),
                 window,
@@ -546,9 +584,10 @@ mod tests {
         let shared = Rc::new(Shared::new(owner, settings::Settings::default()));
         let new = App::new(
             graphics,
+            owner,
             Tray::new(owner).unwrap(),
             shared,
-            Updater::new(owner.update_sender()),
+            Updater::new(owner.waker()),
         );
         new.popup.replace(Some(popup.unwrap()));
         new.recent

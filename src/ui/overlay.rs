@@ -19,6 +19,8 @@ use crate::selection::{Input, Mode, Outcome, Selection};
 const HINT: &str =
     "Kéo chọn vùng  ·  Bấm chọn cửa sổ  ·  Enter cả màn hình  ·  Space dời khung  ·  Esc hủy";
 const PICK_HINT: &str = "Bấm để sao chép mã màu  ·  C về chế độ chụp  ·  Esc hủy";
+const TEXT_HINT: &str =
+    "Kéo chọn vùng có chữ  ·  Bấm chọn cửa sổ  ·  Enter cả màn hình  ·  Esc hủy";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tool {
@@ -29,7 +31,7 @@ enum Tool {
 struct Toolbar {
     area: Rect,
     scale: f32,
-    buttons: [(Tool, Rect); 4],
+    buttons: [(Tool, Rect); 5],
 }
 
 #[derive(PartialEq, Eq)]
@@ -70,6 +72,22 @@ pub struct Snapshot {
     pub cursor: Point,
 }
 
+impl Snapshot {
+    /// Turns a point of the image into one on the screen.
+    pub fn on_screen(&self, p: Point) -> Point {
+        Point {
+            x: p.x + self.origin.x,
+            y: p.y + self.origin.y,
+        }
+    }
+
+    /// The monitor with this point of the screen, or any if there is none.
+    pub fn monitor_at(&self, p: Point) -> Option<&Monitor> {
+        let monitor = self.monitors.iter().find(|m| m.area.contains(p));
+        monitor.or(self.monitors.first())
+    }
+}
+
 struct View {
     canvas: Canvas,
     screen: Texture,
@@ -83,7 +101,8 @@ struct State {
     selection: Selection,
     toolbar: Option<Toolbar>,
     pressed_tool: Option<Tool>,
-    color_key_down: bool,
+    /// The letter that is held down; Windows keeps repeating it.
+    held_key: Option<char>,
     scroll_rejected: bool,
     view: Option<View>,
     result: Rc<Cell<Option<Result<Outcome>>>>,
@@ -132,7 +151,7 @@ impl Overlay {
             selection,
             toolbar,
             pressed_tool: None,
-            color_key_down: false,
+            held_key: None,
             scroll_rejected: false,
             view: None,
             result: result.clone(),
@@ -204,16 +223,19 @@ impl State {
             {
                 Input::WholeMonitor
             }
-            Event::KeyDown(Key::Char('C')) if !self.color_key_down && !window::ctrl_is_down() => {
-                self.color_key_down = true;
-                Input::Mode(if self.selection.mode() == Mode::Color {
+            Event::KeyDown(Key::Char(key))
+                if self.held_key != Some(key) && !window::ctrl_is_down() =>
+            {
+                let Some(mode) = mode_of_key(key) else { return };
+                self.held_key = Some(key);
+                Input::Mode(if self.selection.mode() == mode {
                     Mode::Capture
                 } else {
-                    Mode::Color
+                    mode
                 })
             }
-            Event::KeyUp(Key::Char('C')) => {
-                self.color_key_down = false;
+            Event::KeyUp(Key::Char(_)) => {
+                self.held_key = None;
                 return;
             }
             Event::KeyDown(Key::Escape) | Event::RightUp | Event::Close => Input::Cancel,
@@ -337,6 +359,7 @@ impl State {
             match mode {
                 Mode::Capture => HINT,
                 Mode::Color => PICK_HINT,
+                Mode::Text => TEXT_HINT,
                 Mode::Scroll => {
                     scroll_hint = match scroll_height {
                         Some(ScrollHeight::TooShort) => {
@@ -431,6 +454,15 @@ impl State {
     }
 }
 
+/// Pressing the same letter again goes back to a normal capture.
+fn mode_of_key(key: char) -> Option<Mode> {
+    match key {
+        'C' => Some(Mode::Color),
+        'T' => Some(Mode::Text),
+        _ => None,
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ScrollHeight {
     TooShort,
@@ -464,6 +496,7 @@ impl Toolbar {
         let tools = [
             (Tool::Mode(Mode::Capture), px(86)),
             (Tool::Mode(Mode::Scroll), px(116)),
+            (Tool::Mode(Mode::Text), px(100)),
             (Tool::Mode(Mode::Color), px(104)),
             (Tool::Close, px(32)),
         ];
@@ -510,6 +543,7 @@ impl Toolbar {
                 Tool::Mode(Mode::Capture) => (Icon::Camera, Some("Chụp")),
                 Tool::Mode(Mode::Color) => (Icon::Eyedropper, Some("Lấy màu")),
                 Tool::Mode(Mode::Scroll) => (Icon::ScrollCapture, Some("Chụp cuộn")),
+                Tool::Mode(Mode::Text) => (Icon::ReadText, Some("Lấy chữ")),
                 Tool::Close => (Icon::Close, None),
             };
             let label = label
@@ -673,13 +707,30 @@ mod tests {
             scale: 1.5,
         };
         let toolbar = Toolbar::new(&monitor);
-        assert!(toolbar.buttons[1].0 == Tool::Mode(Mode::Scroll));
+        let tools = toolbar.buttons.map(|(tool, _)| tool);
+        let modes = [Mode::Capture, Mode::Scroll, Mode::Text, Mode::Color];
+        assert!(tools[..4] == modes.map(Tool::Mode) && tools[4] == Tool::Close);
         assert_eq!(toolbar.area.center().x, monitor.area.center().x);
         assert!(toolbar.area.top >= monitor.work_area.top);
         for (tool, button) in toolbar.buttons {
             assert_eq!(toolbar.area.intersect(&button), Some(button));
             assert!(toolbar.hit(button.center()) == Some(tool));
         }
+        let area = Rect::new(0, 0, 1366, 768);
+        let small = Monitor {
+            area,
+            work_area: area,
+            scale: 1.25,
+        };
+        let toolbar = Toolbar::new(&small).area;
+        assert_eq!(toolbar.intersect(&area), Some(toolbar));
+    }
+
+    #[test]
+    fn letters_choose_a_mode() {
+        assert_eq!(mode_of_key('C'), Some(Mode::Color));
+        assert_eq!(mode_of_key('T'), Some(Mode::Text));
+        assert_eq!(mode_of_key('X'), None);
     }
 
     /// Flashes the overlay on the real screen, so it only runs on request:

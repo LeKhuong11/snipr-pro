@@ -60,9 +60,14 @@ impl OpenedClipboard {
         }
         Ok(())
     }
-}
 
-impl OpenedClipboard {
+    /// What is on the clipboard still goes into the Win+V history.
+    fn keep_off_cloud(&self) -> Result<()> {
+        // SAFETY: the format name is a valid literal.
+        let format = unsafe { RegisterClipboardFormatW(w!("CanUploadToCloudClipboard")) };
+        self.set(format, &0u32.to_ne_bytes())
+    }
+
     /// `None` when the clipboard holds nothing in this format.
     fn get(&self, format: u32) -> Option<Vec<u8>> {
         // SAFETY: the clipboard owns the block and stays open meanwhile; the block
@@ -102,22 +107,30 @@ fn write_image(owner: WindowRef, image: &Image, allow_cloud: bool) -> Result<()>
     // Encode before opening, so other apps are not blocked meanwhile.
     let (png, dib) = (png::encode(image)?, dib_v5(image));
     let clipboard = OpenedClipboard::open(owner)?;
-    // SAFETY: the clipboard is open, and the format names are valid literals.
-    let (png_format, cloud_format) = unsafe {
+    // SAFETY: the clipboard is open, and the format name is a valid literal.
+    let png_format = unsafe {
         EmptyClipboard()?;
-        (
-            RegisterClipboardFormatW(w!("PNG")),
-            RegisterClipboardFormatW(w!("CanUploadToCloudClipboard")),
-        )
+        RegisterClipboardFormatW(w!("PNG"))
     };
     if !allow_cloud {
-        clipboard.set(cloud_format, &0u32.to_ne_bytes())?;
+        clipboard.keep_off_cloud()?;
     }
     clipboard.set(png_format, &png)?;
     clipboard.set(CF_DIBV5.0.into(), &dib)
 }
 
 pub fn write_text(owner: WindowRef, text: &str) -> Result<()> {
+    write_unicode(owner, text, true)
+}
+
+/// Copies text from an untouched capture. Like the capture itself, it is kept out
+/// of cloud sync.
+pub fn write_captured_text(owner: WindowRef, text: &str) -> Result<()> {
+    // Windows expects both characters at the end of a line.
+    write_unicode(owner, &text.replace('\n', "\r\n"), false)
+}
+
+fn write_unicode(owner: WindowRef, text: &str, allow_cloud: bool) -> Result<()> {
     let utf16: Vec<u8> = text
         .encode_utf16()
         .chain([0])
@@ -126,6 +139,9 @@ pub fn write_text(owner: WindowRef, text: &str) -> Result<()> {
     let clipboard = OpenedClipboard::open(owner)?;
     // SAFETY: the clipboard is open.
     unsafe { EmptyClipboard()? };
+    if !allow_cloud {
+        clipboard.keep_off_cloud()?;
+    }
     clipboard.set(CF_UNICODETEXT.0.into(), &utf16)
 }
 

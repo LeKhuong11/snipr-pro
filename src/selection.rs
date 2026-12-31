@@ -20,6 +20,7 @@ pub enum Input {
 pub enum Outcome {
     Area(Rect),
     Scroll(Rect),
+    Text(Rect),
     Color(Point),
     Cancelled,
 }
@@ -29,6 +30,7 @@ pub enum Mode {
     Capture,
     Color,
     Scroll,
+    Text,
 }
 
 pub struct Selection {
@@ -100,28 +102,17 @@ impl Selection {
                 self.move_to(p);
                 // Ignore a release whose press happened before the overlay opened.
                 self.anchor?;
-                if self.mode == Mode::Color {
-                    self.anchor = None;
-                    return self
-                        .monitor_under_cursor()
-                        .map(|_| Outcome::Color(self.cursor));
-                }
-                let area = self.area();
+                let area = match self.mode {
+                    Mode::Color => self.monitor_under_cursor(),
+                    _ => self.area(),
+                };
                 self.anchor = None;
                 self.dragging = false;
-                return area.map(if self.mode == Mode::Scroll {
-                    Outcome::Scroll
-                } else {
-                    Outcome::Area
-                });
+                return area.map(|area| self.picked(area));
             }
             Input::MoveFrame(held) => self.moving_frame = held,
             Input::WholeMonitor => {
-                return self.monitor_under_cursor().map(|area| match self.mode {
-                    Mode::Color => Outcome::Color(self.cursor),
-                    Mode::Capture => Outcome::Area(area),
-                    Mode::Scroll => Outcome::Scroll(area),
-                });
+                return self.monitor_under_cursor().map(|area| self.picked(area));
             }
             Input::Mode(mode) => {
                 self.anchor = None;
@@ -132,6 +123,15 @@ impl Selection {
             Input::Cancel => return Some(Outcome::Cancelled),
         }
         None
+    }
+
+    fn picked(&self, area: Rect) -> Outcome {
+        match self.mode {
+            Mode::Capture => Outcome::Area(area),
+            Mode::Scroll => Outcome::Scroll(area),
+            Mode::Text => Outcome::Text(area),
+            Mode::Color => Outcome::Color(self.cursor),
+        }
     }
 
     fn move_to(&mut self, p: Point) {
@@ -260,6 +260,26 @@ mod tests {
             s.on(Input::WholeMonitor),
             Some(Outcome::Scroll(LEFT_MONITOR))
         );
+    }
+
+    #[test]
+    fn text_mode_selects_like_a_capture() {
+        let steps: [&[Input]; 3] = [
+            &[Input::Press(at(300, 300)), Input::Release(at(150, 200))],
+            &[Input::Press(at(200, 200)), Input::Release(at(200, 200))],
+            &[Input::Move(at(200, 200)), Input::WholeMonitor],
+        ];
+        for inputs in steps {
+            let picked = |mode| {
+                let mut s = selection();
+                s.on(Input::Mode(mode));
+                inputs.iter().filter_map(|input| s.on(*input)).last()
+            };
+            let Some(Outcome::Area(area)) = picked(Mode::Capture) else {
+                panic!("nothing was captured");
+            };
+            assert_eq!(picked(Mode::Text), Some(Outcome::Text(area)));
+        }
     }
 
     #[test]

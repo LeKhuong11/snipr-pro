@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::{fs, io, thread};
 
 use crate::config::behavior::UPDATE_INTERVAL;
-use crate::platform::window::UpdateSender;
+use crate::platform::window::Waker;
 use crate::platform::{Result, crypto, http};
 use crate::settings;
 
@@ -66,19 +66,19 @@ pub struct Updater {
     changed: Arc<AtomicBool>,
     /// How much of the new version is downloaded, in percent.
     pub progress: Arc<AtomicU32>,
-    sender: UpdateSender,
+    waker: Waker,
     /// Makes the thread started by `watch` check without waiting any longer.
-    wake: Option<Sender<()>>,
+    recheck: Option<Sender<()>>,
 }
 
 impl Updater {
-    pub fn new(sender: UpdateSender) -> Self {
+    pub fn new(waker: Waker) -> Self {
         Self {
             state: Arc::default(),
             changed: Arc::default(),
             progress: Arc::default(),
-            sender,
-            wake: None,
+            waker,
+            recheck: None,
         }
     }
 
@@ -88,9 +88,9 @@ impl Updater {
             // Left by the last update. May still be in use right after it.
             let _ = fs::remove_file(with_suffix(&exe, ".old"));
         }
-        let (state, changed, sender) = (self.state.clone(), self.changed.clone(), self.sender);
-        let (wake, woken) = mpsc::channel();
-        self.wake = Some(wake);
+        let (state, changed, waker) = (self.state.clone(), self.changed.clone(), self.waker);
+        let (recheck, requests) = mpsc::channel();
+        self.recheck = Some(recheck);
         thread::spawn(move || {
             loop {
                 if settings::load().check_updates
@@ -100,10 +100,11 @@ impl Updater {
                     if !matches!(*state, State::Installing(_) | State::Installed(_)) {
                         *state = State::Available(release);
                         changed.store(true, Ordering::Release);
-                        sender.send();
+                        waker.wake();
                     }
                 }
-                if let Err(RecvTimeoutError::Disconnected) = woken.recv_timeout(UPDATE_INTERVAL) {
+                if let Err(RecvTimeoutError::Disconnected) = requests.recv_timeout(UPDATE_INTERVAL)
+                {
                     return;
                 }
             }
@@ -112,8 +113,8 @@ impl Updater {
 
     /// Checks right away, if the settings allow it.
     pub fn check_now(&self) {
-        if let Some(wake) = &self.wake {
-            let _ = wake.send(());
+        if let Some(recheck) = &self.recheck {
+            let _ = recheck.send(());
         }
     }
 
@@ -139,7 +140,7 @@ impl Updater {
         self.progress.store(0, Ordering::Relaxed);
         *lock(&self.state) = State::Installing(release.clone());
         self.changed.store(true, Ordering::Release);
-        let (state, changed, sender) = (self.state.clone(), self.changed.clone(), self.sender);
+        let (state, changed, waker) = (self.state.clone(), self.changed.clone(), self.waker);
         let progress = self.progress.clone();
         thread::spawn(move || {
             let new = match download_and_install(&release, &progress) {
@@ -148,7 +149,7 @@ impl Updater {
             };
             *lock(&state) = new;
             changed.store(true, Ordering::Release);
-            sender.send();
+            waker.wake();
         });
     }
 }
