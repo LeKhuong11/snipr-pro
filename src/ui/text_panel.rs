@@ -162,9 +162,9 @@ impl TextPanel {
         self.edit.go_to_utf16(0, false);
     }
 
-    pub fn offer_languages(&mut self, folder: &Path) {
+    pub fn offer(&mut self, offer: Content) {
         self.is_typing = false;
-        self.content = language_choices(folder);
+        self.content = offer;
     }
 
     pub fn toggle(&mut self, row: usize) {
@@ -547,7 +547,8 @@ fn download_button(engine_size: usize, choices: &[(Language, usize, bool)]) -> N
     NewButton::main(text, Action::Download(languages))
 }
 
-fn language_choices(folder: &Path) -> Content {
+/// Checks every file, which is too slow for the thread of the windows.
+pub fn language_choices(folder: &Path) -> Content {
     let installed = files::installed(folder);
     let engine_size = files::download_size(folder, &[]);
     let offered = offered_languages(&installed, &files::present(folder));

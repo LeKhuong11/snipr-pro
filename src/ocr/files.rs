@@ -76,6 +76,15 @@ pub fn present(folder: &Path) -> Vec<Language> {
     with_data(|file| is_intact(folder, file))
 }
 
+/// The languages whose data seems to be there. Quick, as it only looks at sizes:
+/// use `installed` before reading.
+pub fn found(folder: &Path) -> Vec<Language> {
+    with_data(|file| {
+        let data = fs::metadata(folder.join(file.name));
+        data.is_ok_and(|data| data.len() == file.size as u64)
+    })
+}
+
 /// In bytes, without the files that are already there.
 pub fn download_size(folder: &Path, languages: &[Language]) -> usize {
     let missing = needed(languages).filter(|file| !is_intact(folder, file));
@@ -324,6 +333,20 @@ mod tests {
         let folder = Folder::new("sizes");
         let languages = [Language::Vietnamese, Language::English];
         assert_eq!(megabytes(download_size(&folder.0, &languages)), "4,3 MB");
+    }
+
+    #[test]
+    fn finding_languages_only_looks_at_sizes() {
+        let folder = Folder::new("found");
+        fs::create_dir_all(&folder.0).unwrap();
+        let write = |file: &File, size: usize| {
+            let data = fs::File::create(folder.0.join(file.name)).unwrap();
+            data.set_len(size as u64).unwrap();
+        };
+        write(&ENGLISH, ENGLISH.size);
+        write(&JAPANESE, JAPANESE.size - 1);
+        assert_eq!(found(&folder.0), [Language::English]);
+        assert_eq!(present(&folder.0), []);
     }
 
     /// Downloads about 6 MB into a temporary folder:

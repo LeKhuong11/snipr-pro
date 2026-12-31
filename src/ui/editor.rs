@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use super::shared::{Request, Shared};
-use super::text_panel::{self, Content, PanelLayout, TextPanel};
+use super::text_panel::{self, Content, PanelLayout, TextPanel, language_choices};
 use super::toolbar::{Button, Layout, Status, Tool};
 use super::{render, scaled, theme};
 use crate::annotation::{self, Annotation, Redaction, Shape};
@@ -184,8 +184,12 @@ enum Action {
     },
 }
 
-/// `None` when the engine is missing or damaged.
-type Answer = Option<(std::result::Result<Reading, Failure>, Vec<Language>)>;
+/// What work away from the thread of the windows came to.
+enum Answer {
+    Read(std::result::Result<Reading, Failure>, Vec<Language>),
+    /// What to download, as wanted or because there is no intact engine.
+    Offer(Content),
+}
 
 /// Reading the text in the image.
 #[derive(Default)]
@@ -661,7 +665,7 @@ impl State {
             return false;
         };
         let is_current = |read: &&ReadText| {
-            files::folder().is_some_and(|folder| files::present(&folder) == read.languages)
+            files::folder().is_some_and(|folder| files::found(&folder) == read.languages)
         };
         let Some(read) = document.read_text(source).filter(is_current) else {
             return false;
@@ -691,11 +695,11 @@ impl State {
         self.text.task = Some(Task::start(window.waker(), move |is_wanted| {
             // Checked every time, right before the engine runs.
             let languages = files::installed(&folder);
-            let is_ready = !languages.is_empty();
-            is_ready.then(|| {
-                let result = engine::read(&folder, &image, &languages, is_wanted);
-                (result, languages)
-            })
+            if languages.is_empty() {
+                return Answer::Offer(language_choices(&folder));
+            }
+            let result = engine::read(&folder, &image, &languages, is_wanted);
+            Answer::Read(result, languages)
         }));
     }
 
@@ -704,11 +708,13 @@ impl State {
             return Ok(());
         };
         self.text.task = None;
-        let Some((result, languages)) = answer else {
-            self.offer_languages(window);
-            return Ok(());
-        };
-        self.finish_reading(window, result, languages)
+        match answer {
+            Answer::Read(result, languages) => self.finish_reading(window, result, languages),
+            Answer::Offer(choices) => {
+                self.show_offer(window, choices);
+                Ok(())
+            }
+        }
     }
 
     fn finish_reading(
@@ -744,15 +750,24 @@ impl State {
 
     /// Lets the user choose what to download, unless a download is running already.
     fn offer_languages(&mut self, window: WindowRef) {
+        if let Some(download) = self.shared.running_download() {
+            self.show_offer(window, Content::Downloading(download));
+        } else if let Some(folder) = files::folder() {
+            self.text.task = Some(Task::start(window.waker(), move |_| {
+                Answer::Offer(language_choices(&folder))
+            }));
+        } else {
+            self.show_offer(window, Content::ReadFailed);
+        }
+    }
+
+    fn show_offer(&mut self, window: WindowRef, offer: Content) {
+        // One may have started in another editor meanwhile.
         let running = self.shared.running_download();
         let Some(panel) = &mut self.text.panel else {
             return;
         };
-        match (running, files::folder()) {
-            (Some(download), _) => panel.content = Content::Downloading(download),
-            (None, Some(folder)) => panel.offer_languages(&folder),
-            (None, None) => panel.content = Content::ReadFailed,
-        }
+        panel.offer(running.map_or(offer, Content::Downloading));
         if self.padding_motion.is_none() {
             self.rest_timer(window);
         }
@@ -1933,7 +1948,7 @@ mod tests {
         state.text.task = None;
         let tsv = "5\t1\t1\t1\t1\t1\t10\t10\t50\t20\t95\tsecret\n";
         let result = Ok(Reading::parse(tsv, 1, 30.0));
-        let languages = files::present(&files::folder().unwrap());
+        let languages = files::found(&files::folder().unwrap());
         state.finish_reading(window, result, languages).unwrap();
     }
 
@@ -2036,7 +2051,7 @@ mod tests {
             state.text.task.is_some()
         };
         assert!(!reopen(&mut state));
-        let mut languages = files::present(&files::folder().unwrap());
+        let mut languages = files::found(&files::folder().unwrap());
         languages.push(Language::English);
         let result = Ok(Reading::default());
         state.finish_reading(window, result, languages).unwrap();
@@ -2053,6 +2068,25 @@ mod tests {
         state.text.chosen = Some(Rect::new(0, 0, 50, 50));
         state.refresh_text(window);
         assert!(state.text.task.is_some());
+    }
+
+    #[test]
+    fn the_text_stays_until_the_languages_were_checked() {
+        let (mut state, owner) = reading();
+        let window = owner.handle();
+        state.offer_languages(window);
+        assert!(state.reads_text() && state.text.task.is_some());
+        let choices = Content::Languages {
+            is_first: false,
+            engine_size: 0,
+            choices: vec![(Language::Japanese, 1, true)],
+        };
+        state.show_offer(window, choices);
+        assert!(!state.reads_text());
+        let later = text_panel::Action::Later;
+        state.push_in_panel(window, later).unwrap();
+        assert!(state.reads_text());
+        assert_eq!(shown_text(&state), "secret");
     }
 
     #[test]
