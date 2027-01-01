@@ -5,7 +5,11 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use super::{scaled, theme};
+use crate::config::behavior::{
+    SCROLL_GAP_GRACE, SCROLL_SAMPLE_MS, WARNING_FLASHES, WARNING_HALF_PERIOD_MS,
+};
 use crate::config::colors::{OVERLAY_ACCENT, OVERLAY_DIM, WHITE};
+use crate::config::layout::scroll_card::*;
 use crate::geometry::{Point, Rect};
 use crate::image::Image;
 use crate::platform::d2d::{Canvas, Color, Frame, Graphics};
@@ -14,11 +18,6 @@ use crate::platform::scroll_input::ScrollWheel;
 use crate::platform::window::{self, Event, Kind, Window, WindowRef};
 use crate::platform::{Result, capture};
 use crate::stitch::{Added, Stitch};
-
-const SAMPLE_MS: u32 = 80;
-const GAP_GRACE: Duration = Duration::from_millis(240);
-const WARNING_HALF_PERIOD_MS: u128 = 240;
-const WARNING_FLASHES: u128 = 3;
 
 fn warning_border(elapsed: Duration) -> Option<bool> {
     let phase = elapsed.as_millis() / WARNING_HALF_PERIOD_MS;
@@ -88,10 +87,10 @@ pub fn run(
     if in_the_way.get() && window.exclude_from_capture().is_ok() {
         in_the_way.set(false);
     }
-    let _wheel = ScrollWheel::watch(region.expand(scaled(32, monitor.scale))).ok();
+    let _wheel = ScrollWheel::watch(region.expand(scaled(WHEEL_REACH, monitor.scale))).ok();
     // Keep wheel input with the app being captured.
     window.show_without_focus();
-    window.start_timer(SAMPLE_MS);
+    window.start_timer(SCROLL_SAMPLE_MS);
     window::pump_until(|| done.get());
     drop(control);
     drop(guide);
@@ -123,7 +122,7 @@ fn show_guide(
             // Both the dimming and the border stay outside the pixels being stitched.
             let drawn = target
                 .fill(bounds, Color::new(OVERLAY_DIM.rgb, 1.0))
-                .and_then(|()| target.outline(hole, 3.0 * scale, OVERLAY_ACCENT));
+                .and_then(|()| target.outline(hole, OUTLINE_WIDTH * scale, OVERLAY_ACCENT));
             let frame = target.end();
             drawn.and(frame)
         })();
@@ -161,7 +160,7 @@ impl Placement {
             let fallback = Self::at_top(monitor, region.center().x);
             let room = monitor.work_area;
             let area = fallback.area;
-            let gap = scaled(8, monitor.scale);
+            let gap = scaled(DISTANCE, monitor.scale);
             let candidates = [
                 area,
                 area.offset(0, region.bottom + gap - area.top),
@@ -182,10 +181,10 @@ impl Placement {
     fn at_top(monitor: &Monitor, center: i32) -> Self {
         let scale = monitor.scale;
         let room = monitor.work_area;
-        let width = scaled(326, scale).min(room.width());
-        let height = scaled(77, scale);
+        let width = scaled(WIDTH, scale).min(room.width());
+        let height = scaled(HEIGHT, scale);
         let left = (center - width / 2).clamp(room.left, room.right - width);
-        let top = room.top + scaled(8, scale);
+        let top = room.top + scaled(DISTANCE, scale);
         Self {
             area: Rect::new(left, top, left + width, top + height),
             scale,
@@ -194,17 +193,22 @@ impl Placement {
 
     fn buttons(self) -> [(Action, Rect); 2] {
         let px = |n| scaled(n, self.scale);
-        let bottom = self.area.height() - px(9);
-        let right = self.area.width() - px(10);
-        let left = right - px(94);
+        let bottom = self.area.height() - px(BUTTONS_BOTTOM);
+        let right = self.area.width() - px(BUTTONS_RIGHT);
+        let left = right - px(FINISH_WIDTH);
         [
             (
                 Action::Finish,
-                Rect::new(left, bottom - px(28), right, bottom),
+                Rect::new(left, bottom - px(BUTTON_HEIGHT), right, bottom),
             ),
             (
                 Action::Cancel,
-                Rect::new(left - px(61), bottom - px(28), left - px(7), bottom),
+                Rect::new(
+                    left - px(BUTTON_GAP) - px(CANCEL_WIDTH),
+                    bottom - px(BUTTON_HEIGHT),
+                    left - px(BUTTON_GAP),
+                    bottom,
+                ),
             ),
         ]
     }
@@ -318,7 +322,7 @@ impl State {
             if status == Added::Gap {
                 // A frame taken during a scrolling animation may not match yet.
                 let since = self.gap_since.get_or_insert_with(Instant::now);
-                if !finishing && since.elapsed() < GAP_GRACE {
+                if !finishing && since.elapsed() < SCROLL_GAP_GRACE {
                     return Ok(());
                 }
             } else {
@@ -381,20 +385,25 @@ impl State {
         let theme = theme::current();
         let scale = self.placement.scale;
         let px = |n| scaled(n, scale);
-        canvas.fill_rounded(bounds, 9.0 * scale, theme.surface)?;
+        canvas.fill_rounded(bounds, RADIUS * scale, theme.surface)?;
         let (edge, stroke) = if self.warning_flash.is_some_and(|(_, visible)| visible) {
-            (theme.warning, 2.0 * scale)
+            (theme.warning, WARNING_STROKE * scale)
         } else {
             (theme.border, 1.0)
         };
-        canvas.stroke_rounded(bounds.expand(-px(1)), 8.0 * scale, stroke, edge)?;
+        canvas.stroke_rounded(
+            bounds.expand(-px(EDGE_INSET)),
+            EDGE_RADIUS * scale,
+            stroke,
+            edge,
+        )?;
         let hint = match self.status {
             Added::Gap if self.finish_partial => "Bấm Hoàn tất lần nữa để lấy phần đã ghép",
             Added::Gap => "Cuộn lại một chút rồi tiếp tục chậm hơn",
             Added::Limit => "Đã đạt giới hạn chiều dài ảnh",
             _ => "Cuộn xuống trong vùng đã chọn",
         };
-        let hint = canvas.text(hint, 13.0 * scale)?;
+        let hint = canvas.text(hint, FONT_SIZE * scale)?;
         let hint_color = match self.status {
             Added::Gap | Added::Limit => theme.warning,
             _ => theme.text,
@@ -402,18 +411,18 @@ impl State {
         canvas.draw_text(
             &hint,
             Point {
-                x: px(12),
-                y: px(10),
+                x: px(TEXT_LEFT),
+                y: px(HINT_TOP),
             },
             hint_color,
         )?;
         if let Some(stitch) = &self.stitch {
-            let height = canvas.text(&format!("{} px", stitch.height()), 12.0 * scale)?;
+            let height = canvas.text(&format!("{} px", stitch.height()), LENGTH_FONT * scale)?;
             canvas.draw_text(
                 &height,
                 Point {
-                    x: px(12),
-                    y: px(45),
+                    x: px(TEXT_LEFT),
+                    y: px(LENGTH_TOP),
                 },
                 theme.muted,
             )?;
@@ -423,8 +432,8 @@ impl State {
                 Action::Finish => ("Hoàn tất", theme.accent, WHITE),
                 Action::Cancel => ("Hủy", theme.hover, theme.text),
             };
-            canvas.fill_rounded(area, 5.0 * scale, fill)?;
-            let text = canvas.text(label, 13.0 * scale)?;
+            canvas.fill_rounded(area, BUTTON_RADIUS * scale, fill)?;
+            let text = canvas.text(label, FONT_SIZE * scale)?;
             let center = area.center();
             canvas.draw_text(
                 &text,

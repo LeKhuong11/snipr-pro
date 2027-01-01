@@ -2,6 +2,11 @@
 
 Versions are `major.minor.patch`: patch for fixes, minor for new features, major for changes that break something people rely on.
 
+## 1.4.0 - 2027-01-01
+
+- Read English, Vietnamese and Japanese text locally from a capture or the image editor.
+- Download the recognition engine and selected languages on demand. MSI upgrades preserve them and uninstall removes them.
+
 ## 1.3.0 - 2026-12-29
 
 - Add an installer: choose whether to start with Windows, and remove the app from Windows Settings.

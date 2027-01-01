@@ -6,8 +6,12 @@ use std::rc::Rc;
 use super::icons::{self, Icon};
 use super::scaled;
 use crate::config::behavior::{SCROLL_MIN_HEIGHT_PERCENT, SCROLL_RECOMMENDED_HEIGHT_PERCENT};
-use crate::config::colors::{DARK, OVERLAY_ACCENT, OVERLAY_DIM, OVERLAY_LABEL, WHITE};
+use crate::config::colors::{
+    DARK, EYEDROPPER_SHADOW, OVERLAY_ACCENT, OVERLAY_BORDER, OVERLAY_CHOSEN, OVERLAY_DIM,
+    OVERLAY_HOVER, OVERLAY_LABEL, OVERLAY_MUTED, PICKED_COLOR_EDGE, WHITE,
+};
 use crate::config::layout::overlay::*;
+use crate::config::layout::{color_card as card, overlay_bar as bar};
 use crate::geometry::{Point, Rect};
 use crate::image::Image;
 use crate::platform::Result;
@@ -19,6 +23,8 @@ use crate::selection::{Input, Mode, Outcome, Selection};
 const HINT: &str =
     "Kéo chọn vùng  ·  Bấm chọn cửa sổ  ·  Enter cả màn hình  ·  Space dời khung  ·  Esc hủy";
 const PICK_HINT: &str = "Bấm để sao chép mã màu  ·  C về chế độ chụp  ·  Esc hủy";
+const TEXT_HINT: &str =
+    "Kéo chọn vùng có chữ  ·  Bấm chọn cửa sổ  ·  Enter cả màn hình  ·  Esc hủy";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tool {
@@ -29,7 +35,7 @@ enum Tool {
 struct Toolbar {
     area: Rect,
     scale: f32,
-    buttons: [(Tool, Rect); 4],
+    buttons: [(Tool, Rect); 5],
 }
 
 #[derive(PartialEq, Eq)]
@@ -70,6 +76,22 @@ pub struct Snapshot {
     pub cursor: Point,
 }
 
+impl Snapshot {
+    /// Turns a point of the image into one on the screen.
+    pub fn on_screen(&self, p: Point) -> Point {
+        Point {
+            x: p.x + self.origin.x,
+            y: p.y + self.origin.y,
+        }
+    }
+
+    /// The monitor with this point of the screen, or any if there is none.
+    pub fn monitor_at(&self, p: Point) -> Option<&Monitor> {
+        let monitor = self.monitors.iter().find(|m| m.area.contains(p));
+        monitor.or(self.monitors.first())
+    }
+}
+
 struct View {
     canvas: Canvas,
     screen: Texture,
@@ -83,7 +105,8 @@ struct State {
     selection: Selection,
     toolbar: Option<Toolbar>,
     pressed_tool: Option<Tool>,
-    color_key_down: bool,
+    /// The letter that is held down; Windows keeps repeating it.
+    held_key: Option<char>,
     scroll_rejected: bool,
     view: Option<View>,
     result: Rc<Cell<Option<Result<Outcome>>>>,
@@ -132,7 +155,7 @@ impl Overlay {
             selection,
             toolbar,
             pressed_tool: None,
-            color_key_down: false,
+            held_key: None,
             scroll_rejected: false,
             view: None,
             result: result.clone(),
@@ -204,16 +227,19 @@ impl State {
             {
                 Input::WholeMonitor
             }
-            Event::KeyDown(Key::Char('C')) if !self.color_key_down && !window::ctrl_is_down() => {
-                self.color_key_down = true;
-                Input::Mode(if self.selection.mode() == Mode::Color {
+            Event::KeyDown(Key::Char(key))
+                if self.held_key != Some(key) && !window::ctrl_is_down() =>
+            {
+                let Some(mode) = mode_of_key(key) else { return };
+                self.held_key = Some(key);
+                Input::Mode(if self.selection.mode() == mode {
                     Mode::Capture
                 } else {
-                    Mode::Color
+                    mode
                 })
             }
-            Event::KeyUp(Key::Char('C')) => {
-                self.color_key_down = false;
+            Event::KeyUp(Key::Char(_)) => {
+                self.held_key = None;
                 return;
             }
             Event::KeyDown(Key::Escape) | Event::RightUp | Event::Close => Input::Cancel,
@@ -337,6 +363,7 @@ impl State {
             match mode {
                 Mode::Capture => HINT,
                 Mode::Color => PICK_HINT,
+                Mode::Text => TEXT_HINT,
                 Mode::Scroll => {
                     scroll_hint = match scroll_height {
                         Some(ScrollHeight::TooShort) => {
@@ -379,26 +406,26 @@ impl State {
         };
         let px = |n| scaled(n, scale);
         let icon = Rect::new(
-            cursor.x - px(3),
-            cursor.y - px(17),
-            cursor.x + px(17),
-            cursor.y + px(3),
+            cursor.x - px(card::ICON_BEYOND),
+            cursor.y - px(card::ICON_REACH),
+            cursor.x + px(card::ICON_REACH),
+            cursor.y + px(card::ICON_BEYOND),
         );
         icons::draw(
             canvas,
             Icon::Eyedropper,
             icon.offset(1, 1),
-            Color::new(0x000000, 1.0),
+            EYEDROPPER_SHADOW,
         )?;
         icons::draw(canvas, Icon::Eyedropper, icon, WHITE)?;
-        let hex = canvas.text(&format!("#{r:02X}{g:02X}{b:02X}"), 14.0 * scale)?;
-        let rgb = canvas.text(&format!("RGB {r}, {g}, {b}"), 11.0 * scale)?;
-        let pad = px(8);
-        let side = px(26);
+        let hex = canvas.text(&format!("#{r:02X}{g:02X}{b:02X}"), card::HEX_FONT * scale)?;
+        let rgb = canvas.text(&format!("RGB {r}, {g}, {b}"), card::RGB_FONT * scale)?;
+        let pad = px(card::PADDING);
+        let side = px(card::SWATCH);
         let width = pad * 3 + side + hex.width.max(rgb.width);
         let height = pad * 2 + side.max(hex.height + rgb.height);
-        let area = color_card(cursor, visible, width, height, px(16));
-        canvas.fill_rounded(area, 8.0 * scale, OVERLAY_LABEL)?;
+        let area = color_card(cursor, visible, width, height, px(card::DISTANCE));
+        canvas.fill_rounded(area, card::RADIUS * scale, OVERLAY_LABEL)?;
         let swatch = Rect::new(
             area.left + pad,
             area.top + pad,
@@ -407,10 +434,10 @@ impl State {
         );
         canvas.fill_rounded(
             swatch,
-            4.0 * scale,
+            card::SWATCH_RADIUS * scale,
             Color::new(u32::from_be_bytes([0, r, g, b]), 1.0),
         )?;
-        canvas.stroke_rounded(swatch, 4.0 * scale, 1.0, Color::new(0xFFFFFF, 0.35))?;
+        canvas.stroke_rounded(swatch, card::SWATCH_RADIUS * scale, 1.0, PICKED_COLOR_EDGE)?;
         let x = swatch.right + pad;
         canvas.draw_text(
             &hex,
@@ -426,8 +453,17 @@ impl State {
                 x,
                 y: area.top + pad + hex.height,
             },
-            Color::new(0xC4D0E2, 1.0),
+            OVERLAY_MUTED,
         )
+    }
+}
+
+/// Pressing the same letter again goes back to a normal capture.
+fn mode_of_key(key: char) -> Option<Mode> {
+    match key {
+        'C' => Some(Mode::Color),
+        'T' => Some(Mode::Text),
+        _ => None,
     }
 }
 
@@ -462,17 +498,18 @@ impl Toolbar {
         let scale = monitor.scale;
         let px = |n| scaled(n, scale);
         let tools = [
-            (Tool::Mode(Mode::Capture), px(86)),
-            (Tool::Mode(Mode::Scroll), px(116)),
-            (Tool::Mode(Mode::Color), px(104)),
-            (Tool::Close, px(32)),
+            (Tool::Mode(Mode::Capture), px(bar::CAPTURE_WIDTH)),
+            (Tool::Mode(Mode::Scroll), px(bar::SCROLL_WIDTH)),
+            (Tool::Mode(Mode::Text), px(bar::TEXT_WIDTH)),
+            (Tool::Mode(Mode::Color), px(bar::COLOR_WIDTH)),
+            (Tool::Close, px(bar::CLOSE_WIDTH)),
         ];
-        let pad = px(5);
+        let pad = px(bar::PADDING);
         let width =
             tools.iter().map(|(_, width)| width).sum::<i32>() + pad * (tools.len() as i32 + 1);
         let left = monitor.area.center().x - width / 2;
-        let top = monitor.work_area.top + px(12);
-        let height = px(34);
+        let top = monitor.work_area.top + px(bar::TOP);
+        let height = px(bar::BUTTON_HEIGHT);
         let area = Rect::new(left, top, left + width, top + height + pad * 2);
         let mut x = left + pad;
         let buttons = tools.map(|(tool, width)| {
@@ -496,27 +533,28 @@ impl Toolbar {
     fn draw(&self, canvas: &Canvas, cursor: Point, mode: Mode) -> Result<()> {
         let scale = self.scale;
         let px = |n| scaled(n, scale);
-        canvas.fill_rounded(self.area, 11.0 * scale, OVERLAY_LABEL)?;
-        canvas.stroke_rounded(self.area, 11.0 * scale, 1.0, Color::new(0x94A8C5, 0.6))?;
-        let radius = 7.0 * scale;
+        canvas.fill_rounded(self.area, bar::RADIUS * scale, OVERLAY_LABEL)?;
+        canvas.stroke_rounded(self.area, bar::RADIUS * scale, 1.0, OVERLAY_BORDER)?;
+        let radius = bar::BUTTON_RADIUS * scale;
         for (tool, area) in self.buttons {
             if tool == Tool::Mode(mode) {
-                canvas.fill_rounded(area, radius, Color::new(0x254575, 1.0))?;
-                canvas.stroke_rounded(area, radius, 1.5 * scale, OVERLAY_ACCENT)?;
+                canvas.fill_rounded(area, radius, OVERLAY_CHOSEN)?;
+                canvas.stroke_rounded(area, radius, bar::BUTTON_STROKE * scale, OVERLAY_ACCENT)?;
             } else if area.contains(cursor) {
-                canvas.fill_rounded(area, radius, Color::new(0x354153, 1.0))?;
+                canvas.fill_rounded(area, radius, OVERLAY_HOVER)?;
             }
             let (icon, label) = match tool {
                 Tool::Mode(Mode::Capture) => (Icon::Camera, Some("Chụp")),
                 Tool::Mode(Mode::Color) => (Icon::Eyedropper, Some("Lấy màu")),
                 Tool::Mode(Mode::Scroll) => (Icon::ScrollCapture, Some("Chụp cuộn")),
+                Tool::Mode(Mode::Text) => (Icon::ReadText, Some("Lấy chữ")),
                 Tool::Close => (Icon::Close, None),
             };
             let label = label
-                .map(|label| canvas.text(label, 13.0 * scale))
+                .map(|label| canvas.text(label, bar::FONT_SIZE * scale))
                 .transpose()?;
-            let size = px(18);
-            let gap = px(6);
+            let size = px(bar::ICON_SIZE);
+            let gap = px(bar::ICON_GAP);
             let label_width = label.as_ref().map_or(0, |text| gap + text.width);
             let left = area.center().x - (size + label_width) / 2;
             let top = area.center().y - size / 2;
@@ -673,13 +711,30 @@ mod tests {
             scale: 1.5,
         };
         let toolbar = Toolbar::new(&monitor);
-        assert!(toolbar.buttons[1].0 == Tool::Mode(Mode::Scroll));
+        let tools = toolbar.buttons.map(|(tool, _)| tool);
+        let modes = [Mode::Capture, Mode::Scroll, Mode::Text, Mode::Color];
+        assert!(tools[..4] == modes.map(Tool::Mode) && tools[4] == Tool::Close);
         assert_eq!(toolbar.area.center().x, monitor.area.center().x);
         assert!(toolbar.area.top >= monitor.work_area.top);
         for (tool, button) in toolbar.buttons {
             assert_eq!(toolbar.area.intersect(&button), Some(button));
             assert!(toolbar.hit(button.center()) == Some(tool));
         }
+        let area = Rect::new(0, 0, 1366, 768);
+        let small = Monitor {
+            area,
+            work_area: area,
+            scale: 1.25,
+        };
+        let toolbar = Toolbar::new(&small).area;
+        assert_eq!(toolbar.intersect(&area), Some(toolbar));
+    }
+
+    #[test]
+    fn letters_choose_a_mode() {
+        assert_eq!(mode_of_key('C'), Some(Mode::Color));
+        assert_eq!(mode_of_key('T'), Some(Mode::Text));
+        assert_eq!(mode_of_key('X'), None);
     }
 
     /// Flashes the overlay on the real screen, so it only runs on request:

@@ -24,6 +24,12 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
 
+      - name: Check OCR accuracy with the published engine
+        run: cargo test --release --locked -- --ignored accuracy_of_the_released_engine
+        env:
+          SNIPR_TEST_DOWNLOAD_RELEASED_OCR: '1'
+          SNIPR_OCR_DIR: ${{ runner.temp }}\snipr-ocr
+
   package:
     runs-on: windows-2025
     timeout-minutes: 20

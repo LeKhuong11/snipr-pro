@@ -13,16 +13,14 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::{fs, io, thread};
 
-use crate::config::behavior::UPDATE_INTERVAL;
-use crate::platform::window::UpdateSender;
+use crate::config::behavior::{UPDATE_INTERVAL, UPDATE_MAX_EXE, UPDATE_MAX_MANIFEST};
+use crate::platform::window::Waker;
 use crate::platform::{Result, crypto, http};
 use crate::settings;
 
 const HOST: &str = "github.com";
 const MANIFEST_PATH: &str = "/LeKhuong11/snipr-pro/releases/latest/download/update.txt";
 const EXE_PATH: &str = "/LeKhuong11/snipr-pro/releases/latest/download/snipr-pro.exe";
-const MAX_MANIFEST: usize = 4 * 1024;
-const MAX_EXE: usize = 32 * 1024 * 1024;
 const PUBLIC_KEY: &[u8] = include_bytes!("update.pub");
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -66,19 +64,19 @@ pub struct Updater {
     changed: Arc<AtomicBool>,
     /// How much of the new version is downloaded, in percent.
     pub progress: Arc<AtomicU32>,
-    sender: UpdateSender,
+    waker: Waker,
     /// Makes the thread started by `watch` check without waiting any longer.
-    wake: Option<Sender<()>>,
+    recheck: Option<Sender<()>>,
 }
 
 impl Updater {
-    pub fn new(sender: UpdateSender) -> Self {
+    pub fn new(waker: Waker) -> Self {
         Self {
             state: Arc::default(),
             changed: Arc::default(),
             progress: Arc::default(),
-            sender,
-            wake: None,
+            waker,
+            recheck: None,
         }
     }
 
@@ -88,9 +86,9 @@ impl Updater {
             // Left by the last update. May still be in use right after it.
             let _ = fs::remove_file(with_suffix(&exe, ".old"));
         }
-        let (state, changed, sender) = (self.state.clone(), self.changed.clone(), self.sender);
-        let (wake, woken) = mpsc::channel();
-        self.wake = Some(wake);
+        let (state, changed, waker) = (self.state.clone(), self.changed.clone(), self.waker);
+        let (recheck, requests) = mpsc::channel();
+        self.recheck = Some(recheck);
         thread::spawn(move || {
             loop {
                 if settings::load().check_updates
@@ -100,10 +98,11 @@ impl Updater {
                     if !matches!(*state, State::Installing(_) | State::Installed(_)) {
                         *state = State::Available(release);
                         changed.store(true, Ordering::Release);
-                        sender.send();
+                        waker.wake();
                     }
                 }
-                if let Err(RecvTimeoutError::Disconnected) = woken.recv_timeout(UPDATE_INTERVAL) {
+                if let Err(RecvTimeoutError::Disconnected) = requests.recv_timeout(UPDATE_INTERVAL)
+                {
                     return;
                 }
             }
@@ -112,8 +111,8 @@ impl Updater {
 
     /// Checks right away, if the settings allow it.
     pub fn check_now(&self) {
-        if let Some(wake) = &self.wake {
-            let _ = wake.send(());
+        if let Some(recheck) = &self.recheck {
+            let _ = recheck.send(());
         }
     }
 
@@ -139,7 +138,7 @@ impl Updater {
         self.progress.store(0, Ordering::Relaxed);
         *lock(&self.state) = State::Installing(release.clone());
         self.changed.store(true, Ordering::Release);
-        let (state, changed, sender) = (self.state.clone(), self.changed.clone(), self.sender);
+        let (state, changed, waker) = (self.state.clone(), self.changed.clone(), self.waker);
         let progress = self.progress.clone();
         thread::spawn(move || {
             let new = match download_and_install(&release, &progress) {
@@ -148,7 +147,7 @@ impl Updater {
             };
             *lock(&state) = new;
             changed.store(true, Ordering::Release);
-            sender.send();
+            waker.wake();
         });
     }
 }
@@ -158,12 +157,12 @@ fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
 }
 
 fn check() -> Result<Option<Release>> {
-    let manifest = http::get(HOST, MANIFEST_PATH, MAX_MANIFEST, |_| {})?;
+    let manifest = http::get(HOST, MANIFEST_PATH, UPDATE_MAX_MANIFEST, |_| {})?;
     Ok(newer_release(&String::from_utf8_lossy(&manifest), VERSION))
 }
 
 fn download_and_install(release: &Release, progress: &AtomicU32) -> Result<()> {
-    let new = http::get(HOST, EXE_PATH, MAX_EXE, |percent| {
+    let new = http::get(HOST, EXE_PATH, UPDATE_MAX_EXE, |percent| {
         progress.store(percent, Ordering::Relaxed);
     })?;
     if crypto::sha256(&new)?[..] != release.exe_hash {
@@ -207,7 +206,7 @@ fn parse_version(text: &str) -> Option<[u32; 3]> {
     parts?.try_into().ok()
 }
 
-fn from_hex(text: &str) -> Option<Vec<u8>> {
+pub(crate) fn from_hex(text: &str) -> Option<Vec<u8>> {
     let digits: Option<Vec<u32>> = text.chars().map(|c| c.to_digit(16)).collect();
     let digits = digits?;
     let (pairs, rest) = digits.as_chunks::<2>();

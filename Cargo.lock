@@ -22,7 +22,7 @@ dependencies = [
 
 [[package]]
 name = "snipr-pro"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "windows",
  "windows-numerics",

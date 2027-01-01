@@ -1,7 +1,5 @@
 //! Writes images and text to the clipboard.
 
-use std::time::Duration;
-
 use windows::Win32::Foundation::{E_FAIL, GlobalFree, HANDLE, HGLOBAL};
 use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::Memory::{
@@ -14,11 +12,8 @@ use windows::core::{Result, w};
 use super::dragdrop::first_file;
 use super::window::WindowRef;
 use super::{decode, png};
+use crate::config::behavior::{CLIPBOARD_ATTEMPTS, CLIPBOARD_RETRY_DELAY};
 use crate::image::Image;
-
-/// Another app may hold the clipboard for a moment.
-const OPEN_ATTEMPTS: u32 = 10;
-const OPEN_RETRY_DELAY: Duration = Duration::from_millis(20);
 
 const DIBV5_HEADER_LEN: u32 = 124;
 const BI_BITFIELDS: u32 = 3;
@@ -34,8 +29,8 @@ impl OpenedClipboard {
             // SAFETY: a plain call; success is balanced by `drop`.
             match unsafe { OpenClipboard(Some(owner.0)) } {
                 Ok(()) => return Ok(Self),
-                Err(e) if attempt == OPEN_ATTEMPTS => return Err(e),
-                Err(_) => std::thread::sleep(OPEN_RETRY_DELAY),
+                Err(e) if attempt == CLIPBOARD_ATTEMPTS => return Err(e),
+                Err(_) => std::thread::sleep(CLIPBOARD_RETRY_DELAY),
             }
             attempt += 1;
         }
@@ -60,9 +55,14 @@ impl OpenedClipboard {
         }
         Ok(())
     }
-}
 
-impl OpenedClipboard {
+    /// What is on the clipboard still goes into the Win+V history.
+    fn keep_off_cloud(&self) -> Result<()> {
+        // SAFETY: the format name is a valid literal.
+        let format = unsafe { RegisterClipboardFormatW(w!("CanUploadToCloudClipboard")) };
+        self.set(format, &0u32.to_ne_bytes())
+    }
+
     /// `None` when the clipboard holds nothing in this format.
     fn get(&self, format: u32) -> Option<Vec<u8>> {
         // SAFETY: the clipboard owns the block and stays open meanwhile; the block
@@ -102,23 +102,32 @@ fn write_image(owner: WindowRef, image: &Image, allow_cloud: bool) -> Result<()>
     // Encode before opening, so other apps are not blocked meanwhile.
     let (png, dib) = (png::encode(image)?, dib_v5(image));
     let clipboard = OpenedClipboard::open(owner)?;
-    // SAFETY: the clipboard is open, and the format names are valid literals.
-    let (png_format, cloud_format) = unsafe {
+    // SAFETY: the clipboard is open, and the format name is a valid literal.
+    let png_format = unsafe {
         EmptyClipboard()?;
-        (
-            RegisterClipboardFormatW(w!("PNG")),
-            RegisterClipboardFormatW(w!("CanUploadToCloudClipboard")),
-        )
+        RegisterClipboardFormatW(w!("PNG"))
     };
     if !allow_cloud {
-        clipboard.set(cloud_format, &0u32.to_ne_bytes())?;
+        clipboard.keep_off_cloud()?;
     }
     clipboard.set(png_format, &png)?;
     clipboard.set(CF_DIBV5.0.into(), &dib)
 }
 
 pub fn write_text(owner: WindowRef, text: &str) -> Result<()> {
+    write_unicode(owner, text, true)
+}
+
+/// Copies text from an untouched capture. Like the capture itself, it is kept out
+/// of cloud sync.
+pub fn write_captured_text(owner: WindowRef, text: &str) -> Result<()> {
+    write_unicode(owner, text, false)
+}
+
+fn write_unicode(owner: WindowRef, text: &str, allow_cloud: bool) -> Result<()> {
+    // Windows expects both characters at the end of a line.
     let utf16: Vec<u8> = text
+        .replace('\n', "\r\n")
         .encode_utf16()
         .chain([0])
         .flat_map(u16::to_ne_bytes)
@@ -126,6 +135,9 @@ pub fn write_text(owner: WindowRef, text: &str) -> Result<()> {
     let clipboard = OpenedClipboard::open(owner)?;
     // SAFETY: the clipboard is open.
     unsafe { EmptyClipboard()? };
+    if !allow_cloud {
+        clipboard.keep_off_cloud()?;
+    }
     clipboard.set(CF_UNICODETEXT.0.into(), &utf16)
 }
 

@@ -1,13 +1,17 @@
 //! What the app and its windows share.
 
 use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::config::colors::COLORS;
 use crate::config::layout::annotation::WIDTHS;
 use crate::document::Document;
 use crate::geometry::Point;
 use crate::image::Image;
+use crate::ocr::Language;
+use crate::ocr::download::Download;
 use crate::platform::window::WindowRef;
 use crate::settings::{self, Settings};
 
@@ -26,6 +30,8 @@ pub struct Shared {
     owner: WindowRef,
     requests: RefCell<Vec<Request>>,
     settings: Cell<Settings>,
+    /// The last download of files for reading text.
+    download: RefCell<Option<Arc<Download>>>,
 }
 
 impl Shared {
@@ -37,6 +43,7 @@ impl Shared {
             owner,
             requests: RefCell::default(),
             settings: Cell::new(settings),
+            download: RefCell::default(),
         }
     }
 
@@ -52,6 +59,19 @@ impl Shared {
     /// Lets the app know that a window was closed.
     pub fn notify(&self) {
         self.owner.post_windows_changed();
+    }
+
+    pub fn running_download(&self) -> Option<Arc<Download>> {
+        let download = self.download.borrow().clone();
+        download.filter(|download| download.result().is_none())
+    }
+
+    /// Does nothing while another download is running.
+    pub fn download(&self, folder: PathBuf, languages: Vec<Language>) {
+        if self.running_download().is_none() {
+            let download = Download::start(folder, languages);
+            self.download.replace(Some(download));
+        }
     }
 
     pub fn settings(&self) -> Settings {

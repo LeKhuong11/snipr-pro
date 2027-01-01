@@ -1,32 +1,48 @@
 //! The window for annotating an image.
 
+mod mouse;
+mod painting;
+mod reading;
+mod typing;
+
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
+use self::typing::text_area;
 use super::shared::{Request, Shared};
-use super::toolbar::{Button, Layout, Status, Tool};
+use super::text_panel::{Content, TextPanel};
+use super::toolbar::{Button, Layout, Tool};
 use super::{render, scaled, theme};
 use crate::annotation::{self, Annotation, Redaction, Shape};
-use crate::config::behavior::EDITOR_SCROLL_STEP;
-use crate::config::colors::{COLORS, CROP_DIM, TEXT_SELECTION_ALPHA, WHITE};
+use crate::config::behavior::{ANIMATION_FRAME_MS, PADDING_TRANSITION};
+use crate::config::colors::COLORS;
 use crate::config::layout::annotation::WIDTHS;
-use crate::config::layout::editor::*;
+use crate::config::layout::background::PADDING;
+use crate::config::layout::editor::{FRAME_HEIGHT, FRAME_WIDTH, MARGIN, MIN_HEIGHT};
 use crate::config::layout::toolbar::{BOTTOM_HEIGHT, MIN_WIDTH, TOP_HEIGHT};
-use crate::document::{Background, Document, Edits};
+use crate::document::{Background, Document, Edits, TextSource};
 use crate::export;
 use crate::geometry::{Point, Rect};
 use crate::image::Image;
-use crate::platform::d2d::{Canvas, Color, Frame, Graphics, Text, Texture};
+use crate::ocr::Language;
+use crate::ocr::engine::Failure;
+use crate::ocr::reading::Reading;
+use crate::platform::d2d::{Canvas, Graphics, Texture};
 use crate::platform::desktop::Monitor;
-use crate::platform::window::{self, Cursor, Event, Key, Kind, Window, WindowRef};
+use crate::platform::window::{self, Event, Key, Kind, Window, WindowRef};
 use crate::platform::{Result, clipboard, decode, process};
-use crate::redact;
+use crate::task::Task;
 use crate::text_edit::TextEdit;
 use crate::view::View;
 
-const PADDING_TRANSITION: Duration = Duration::from_millis(180);
-const ANIMATION_FRAME_MS: u32 = 16;
+/// What an editor does when it opens.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Start {
+    Editing,
+    /// Reads the text in the image and copies it.
+    ReadingText,
+}
 
 pub struct Editor {
     _window: Window,
@@ -41,8 +57,15 @@ impl Editor {
         shared: Rc<Shared>,
         document: Option<Document>,
         monitor: &Monitor,
+        start: Start,
     ) -> Result<Self> {
-        let area = first_area(document.as_ref().map(Document::crop), monitor);
+        let reads_text = start == Start::ReadingText;
+        let panel_width = if reads_text {
+            shared.settings().text_width
+        } else {
+            0
+        };
+        let area = first_area(document.as_ref().map(Document::crop), panel_width, monitor);
         let closed = Rc::new(Cell::new(false));
         let unexported = Rc::new(Cell::new(false));
         let mut state = State {
@@ -69,10 +92,15 @@ impl Editor {
             action: Action::None,
             typing: None,
             hovered: None,
+            text: TextReader::default(),
             mouse_inside: false,
         };
         if let Some(document) = document {
             state.show(document);
+        }
+        if reads_text {
+            state.choose_tool(Tool::Read);
+            state.text.copies_result = true;
         }
         let window = Window::new(Kind::Editor, area, move |window, event| {
             state.on(window, event);
@@ -97,14 +125,14 @@ impl Editor {
 }
 
 /// Large enough for the image at full size if the monitor allows it.
-fn first_area(image: Option<Rect>, monitor: &Monitor) -> Rect {
+fn first_area(image: Option<Rect>, panel_width: i32, monitor: &Monitor) -> Rect {
     let px = |size| scaled(size, monitor.scale);
     let (width, height) = image.map_or((0, 0), |i| (i.width(), i.height()));
     let bars = TOP_HEIGHT + BOTTOM_HEIGHT;
     let wanted = Rect::new(
         0,
         0,
-        (width + px(MARGIN * 2)).max(px(MIN_WIDTH)) + px(FRAME_WIDTH),
+        (width + px(MARGIN * 2 + panel_width)).max(px(MIN_WIDTH)) + px(FRAME_WIDTH),
         (height + px(MARGIN * 2 + bars)).max(px(MIN_HEIGHT)) + px(FRAME_HEIGHT),
     );
     let room = monitor.work_area;
@@ -139,7 +167,45 @@ enum Action {
         start: Point,
         area: Rect,
     },
+    /// Choosing the part of the image to read.
+    Read {
+        start: Point,
+        area: Rect,
+    },
     SelectText,
+    /// The same in the panel with the text that was read.
+    SelectReadText,
+    /// Dragging the edge of that panel.
+    ResizePanel {
+        /// How far right of the edge it was taken.
+        grab: i32,
+        /// At 100% scaling.
+        width: i32,
+    },
+}
+
+/// What work away from the thread of the windows came to.
+enum Answer {
+    Read(std::result::Result<Reading, Failure>, Vec<Language>),
+    /// What to download, as wanted or because there is no intact engine.
+    Offer(Content),
+}
+
+/// Reading the text in the image.
+#[derive(Default)]
+struct TextReader {
+    /// Shown while there is one.
+    panel: Option<TextPanel>,
+    /// What the user chose to read; `None` for the whole image.
+    chosen: Option<Rect>,
+    /// What was read last. Another one means that the text is outdated.
+    source: Option<TextSource>,
+    task: Option<Task<Answer>>,
+    /// Whether the text goes to the clipboard as soon as it is there.
+    copies_result: bool,
+    hovered: Option<Rect>,
+    /// Whether the mouse is on the edge that resizes the panel.
+    is_edge_hovered: bool,
 }
 
 /// A text annotation being typed.
@@ -180,13 +246,14 @@ struct State {
     action: Action,
     typing: Option<Typing>,
     hovered: Option<Button>,
+    text: TextReader,
     mouse_inside: bool,
 }
 
 impl State {
     fn on(&mut self, window: WindowRef, event: Event) {
         self.follow_window(window);
-        let hovered = self.hovered;
+        let hovered = (self.hovered, self.text.hovered, self.text.is_edge_hovered);
         let handled = match event {
             Event::Paint => self.on_paint(window),
             Event::Resized => Ok(()),
@@ -196,15 +263,18 @@ impl State {
                     .is_none_or(|(_, start)| start.elapsed() >= PADDING_TRANSITION)
                 {
                     self.padding_motion = None;
-                    window.stop_timer();
+                    self.rest_timer(window);
                 }
                 self.place_image();
+                self.follow_download(window);
                 Ok(())
             }
             Event::MouseMove(p) => self.mouse_move(window, p),
             Event::MouseLeave => {
                 self.mouse_inside = false;
                 self.hovered = None;
+                self.text.hovered = None;
+                self.text.is_edge_hovered = false;
                 Ok(())
             }
             Event::LeftDown(p) => self.press(window, p),
@@ -213,18 +283,12 @@ impl State {
                 self.release();
                 Ok(())
             }
-            Event::Wheel { at, dx, dy } => {
-                self.wheel(at, dx, dy);
-                Ok(())
-            }
+            Event::Wheel { at, dx, dy } => self.wheel(at, dx, dy),
+            Event::Woken => self.take_text(window),
             Event::KeyDown(key) if self.typing.is_some() => self.key_while_typing(window, key),
+            Event::KeyDown(key) if self.types_in_panel() => self.key_in_panel(window, key),
             Event::KeyDown(key) => self.key(window, key),
-            Event::Typed(unit) => {
-                if let Some(typing) = &mut self.typing {
-                    typing.edit.typed(unit);
-                }
-                Ok(())
-            }
+            Event::Typed(unit) => self.typed(unit),
             Event::Dropped(files) => files.finish().map_or(Ok(()), |path| {
                 let image = std::fs::read(path)
                     .map_err(Into::into)
@@ -236,6 +300,7 @@ impl State {
             Event::Close => self.copy_and_close(window),
             _ => return,
         };
+        self.refresh_text(window);
         if let Err(e) = handled {
             process::show_error(Some(window), &format!("Có lỗi.\n{}", e.message()));
         }
@@ -244,7 +309,7 @@ impl State {
             .set(document.is_some_and(Document::has_unexported_edits));
         let is_idle_move = matches!(event, Event::MouseMove(_))
             && matches!(self.action, Action::None)
-            && self.hovered == hovered;
+            && (self.hovered, self.text.hovered, self.text.is_edge_hovered) == hovered;
         if event != Event::Paint && !is_idle_move {
             window.redraw();
         }
@@ -275,6 +340,7 @@ impl State {
         window.stop_timer();
         window.hide();
         self.closed.set(true);
+        self.keep_changed_text();
         match self.document.take() {
             Some(document) => self.shared.request(Request::Keep(document)),
             None => self.shared.notify(),
@@ -311,10 +377,17 @@ impl State {
 
     fn preview_inset(&self) -> i32 {
         self.padding_position().map_or(0, |position| {
-            let left = Background::PADDING[position.floor() as usize] as f32;
-            let right = Background::PADDING[position.ceil() as usize] as f32;
+            let left = PADDING[position.floor() as usize] as f32;
+            let right = PADDING[position.ceil() as usize] as f32;
             (left + (right - left) * position.fract()).round() as i32
         })
+    }
+
+    /// Between the bars, beside the panel with the text.
+    fn picture_area(&self) -> Rect {
+        let mut area = self.layout().middle;
+        area.right -= self.panel_area().map_or(0, |panel| panel.width());
+        area
     }
 
     /// Where the image may be shown.
@@ -325,7 +398,7 @@ impl State {
             top,
             right,
             bottom,
-        } = self.layout().middle.expand(-margin);
+        } = self.picture_area().expand(-margin);
         Rect::new(left, top, right.max(left + 1), bottom.max(top + 1))
     }
 
@@ -338,24 +411,6 @@ impl State {
             } else {
                 self.view.keep_in(area, room);
             }
-        }
-    }
-
-    fn wheel(&mut self, at: Point, dx: f32, dy: f32) {
-        if window::ctrl_is_down() {
-            self.view.zoom_at(at, dy);
-            self.is_fitted = false;
-        } else {
-            let step = EDITOR_SCROLL_STEP * self.scale;
-            let (dx, dy) = if window::shift_is_down() {
-                (dx + dy, 0.0)
-            } else {
-                (dx, dy)
-            };
-            self.view.scroll(dx * step, dy * step);
-        }
-        if let Some(document) = &self.document {
-            self.view.keep_in(self.framed_crop(document), self.room());
         }
     }
 
@@ -484,138 +539,28 @@ impl State {
     }
 
     fn choose_tool(&mut self, tool: Tool) {
+        self.selected = None;
+        if tool == Tool::Read {
+            if self.tool == Tool::Read && self.text.panel.is_some() {
+                return self.close_panel();
+            }
+            self.text.panel.get_or_insert_with(TextPanel::new);
+            self.place_image();
+        }
         self.tool = tool;
-        self.selected = None;
-    }
-
-    // Text
-
-    fn start_typing(&mut self, typing: Typing) {
-        self.selected = None;
-        self.typing = Some(typing);
-    }
-
-    /// Changes the text annotation number `index`, if it is one.
-    fn retype(&mut self, index: usize) {
-        if let Some(a) = self.annotation(index)
-            && let Shape::Text(area, text) = &a.shape
-        {
-            let typing = Typing {
-                edit: TextEdit::new(text),
-                at: render::corner(*area),
-                color: a.color,
-                width: a.width,
-                index: Some(index),
-            };
-            self.start_typing(typing);
-        }
-    }
-
-    fn finish_typing(&mut self) -> Result<()> {
-        let Some(typing) = self.typing.take() else {
-            return Ok(());
-        };
-        let text = typing.edit.text();
-        let size = self.typed_text(&typing)?;
-        let new = (!text.trim().is_empty()).then(|| Annotation {
-            shape: Shape::Text(text_area(typing.at, &size), text),
-            color: typing.color,
-            width: typing.width,
-        });
-        self.edit(|all| match (typing.index, new) {
-            (Some(index), Some(new)) => all[index] = new,
-            (Some(index), None) => {
-                all.remove(index);
-            }
-            (None, Some(new)) => all.push(new),
-            (None, None) => {}
-        });
-        Ok(())
-    }
-
-    fn typed_text(&self, typing: &Typing) -> Result<Text> {
-        let size = annotation::font_size(typing.width);
-        self.graphics.text(&typing.edit.text(), size)
-    }
-
-    fn put_text_cursor(&mut self, at: Point, select: bool) -> Result<()> {
-        if let Some(typing) = &self.typing {
-            let offset = self.typed_text(typing)?.offset_at(Point {
-                x: at.x - typing.at.x,
-                y: at.y - typing.at.y,
-            });
-            if let Some(typing) = &mut self.typing {
-                typing.edit.go_to_utf16(offset, select);
-            }
-        }
-        Ok(())
-    }
-
-    /// Moves the text cursor one line up or down.
-    fn change_line(&mut self, down: bool, select: bool) -> Result<()> {
-        let Some(typing) = &self.typing else {
-            return Ok(());
-        };
-        let cursor = self
-            .typed_text(typing)?
-            .cursor(typing.edit.cursor_utf16())
-            .offset(typing.at.x, typing.at.y);
-        let step = if down {
-            cursor.height()
-        } else {
-            -cursor.height()
-        };
-        let target = Point {
-            x: cursor.left,
-            y: cursor.center().y + step,
-        };
-        self.put_text_cursor(target, select)
-    }
-
-    fn key_while_typing(&mut self, window: WindowRef, key: Key) -> Result<()> {
-        let select = window::shift_is_down();
-        let ctrl = window::ctrl_is_down();
-        match key {
-            Key::Escape => return self.finish_typing(),
-            Key::Char('S') if ctrl => return self.save(window),
-            Key::Up => return self.change_line(false, select),
-            Key::Down => return self.change_line(true, select),
-            _ => {}
-        }
-        let Some(Typing { edit, .. }) = &mut self.typing else {
-            return Ok(());
-        };
-        match key {
-            Key::Left => edit.left(select),
-            Key::Right => edit.right(select),
-            Key::Home => edit.line_start(select),
-            Key::End => edit.line_end(select),
-            Key::Delete => edit.delete(),
-            Key::Char('A') if ctrl => edit.select_all(),
-            Key::Char('C' | 'X') if ctrl => {
-                let text = edit.selected_text();
-                if !text.is_empty() {
-                    clipboard::write_text(window, &text)?;
-                    if key == Key::Char('X') {
-                        edit.insert("");
-                    }
-                }
-            }
-            Key::Char('V') if ctrl => {
-                if let Some(text) = clipboard::read_text(window)? {
-                    edit.insert(&text);
-                }
-            }
-            _ => {}
-        }
-        Ok(())
     }
 
     // Keyboard and buttons
 
+    /// Without an image there is nothing to do but close the window.
+    fn is_usable(&self, button: Button) -> bool {
+        self.document.is_some() || button == Button::Close
+    }
+
     fn key(&mut self, window: WindowRef, key: Key) -> Result<()> {
         if window::ctrl_is_down() {
             match key {
+                Key::Char('C') if self.reads_text() => return self.copy_text_and_close(window),
                 Key::Char('C') => return self.copy(window),
                 Key::Char('S') => return self.save(window),
                 Key::Char('V') => self.paste(window),
@@ -627,8 +572,12 @@ impl State {
             return Ok(());
         }
         match key {
-            Key::Escape if !matches!(self.action, Action::None) => self.action = Action::None,
+            Key::Escape if !matches!(self.action, Action::None) => {
+                self.action = Action::None;
+                self.place_image();
+            }
             Key::Escape => return self.copy_and_close(window),
+            Key::Enter if self.reads_text() => return self.copy_text_and_close(window),
             Key::Enter => return self.copy(window),
             Key::Delete => self.delete_selected(),
             Key::Char(c) if self.document.is_some() => {
@@ -656,6 +605,7 @@ impl State {
             Button::Solid => self.set_solid(true),
             Button::Pin => return self.pin(window),
             Button::Save => return self.save(window),
+            Button::Close => return self.copy_and_close(window),
             Button::Background | Button::Palette(_) | Button::Padding(_) | Button::Round => {
                 self.change_background(window, button);
             }
@@ -697,7 +647,7 @@ impl State {
             window.start_timer(ANIMATION_FRAME_MS);
         } else if next.is_none() {
             self.padding_motion = None;
-            window.stop_timer();
+            self.rest_timer(window);
         }
         self.place_image();
     }
@@ -717,6 +667,13 @@ impl State {
             drop(self.write_to_clipboard(window)?);
             self.close(window);
         }
+        Ok(())
+    }
+
+    /// The same for the text, while the tool for reading it is chosen.
+    fn copy_text_and_close(&mut self, window: WindowRef) -> Result<()> {
+        self.copy_text(window)?;
+        self.close(window);
         Ok(())
     }
 
@@ -805,468 +762,6 @@ impl State {
             }
         }
     }
-
-    // Mouse
-
-    /// `REACH` in image pixels.
-    fn reach(&self) -> i32 {
-        (REACH as f32 * self.scale / self.view.zoom).ceil() as i32
-    }
-
-    fn press(&mut self, window: WindowRef, p: Point) -> Result<()> {
-        self.action = Action::None;
-        let layout = self.layout();
-        if let Some(button) = layout.hit(p) {
-            if self.document.is_some() {
-                return self.push(window, button);
-            }
-            return Ok(());
-        }
-        if !layout.middle.contains(p) {
-            return Ok(());
-        }
-        let at = self.view.to_image(p);
-        if let Some(typing) = &self.typing {
-            let area = text_area(typing.at, &self.typed_text(typing)?);
-            if !area.expand(self.reach()).contains(at) {
-                return self.finish_typing();
-            }
-            self.action = Action::SelectText;
-            return self.put_text_cursor(at, window::shift_is_down());
-        }
-        self.start_action(at)
-    }
-
-    fn start_action(&mut self, at: Point) -> Result<()> {
-        let Some(document) = &self.document else {
-            return Ok(());
-        };
-        let (color, width) = (self.color(), self.width());
-        let is_inside = document.crop().contains(at);
-        let hit = document.hit(at, self.reach());
-        let dot = Rect::spanning(at, at);
-        let shape = match self.tool {
-            Tool::Select => {
-                self.grab(at, hit);
-                return Ok(());
-            }
-            Tool::Text => {
-                let is_text = |i: &usize| {
-                    self.annotation(*i)
-                        .is_some_and(|a| matches!(a.shape, Shape::Text(..)))
-                };
-                if let Some(index) = hit.filter(is_text) {
-                    self.retype(index);
-                } else if is_inside {
-                    // The click lands in the middle of the first line.
-                    let line = self.graphics.text("", annotation::font_size(width))?;
-                    self.start_typing(Typing {
-                        edit: TextEdit::new(""),
-                        at: Point {
-                            x: at.x,
-                            y: at.y - line.height / 2,
-                        },
-                        color,
-                        width,
-                        index: None,
-                    });
-                }
-                return Ok(());
-            }
-            Tool::Counter => {
-                if is_inside {
-                    let new = Annotation {
-                        shape: Shape::Counter(at, document.next_number()),
-                        color,
-                        width,
-                    };
-                    self.edit(|all| all.push(new));
-                }
-                return Ok(());
-            }
-            Tool::Crop => {
-                self.action = Action::Crop {
-                    start: at,
-                    area: dot,
-                };
-                return Ok(());
-            }
-            Tool::Arrow => Shape::Arrow(at, at),
-            Tool::Line => Shape::Line(at, at),
-            Tool::Pen => Shape::Pen(vec![at]),
-            Tool::Rect => Shape::Rect(dot),
-            Tool::Ellipse => Shape::Ellipse(dot),
-            Tool::Highlight => Shape::Highlight(dot),
-            Tool::Redact => Shape::Redact(dot, self.new_redaction()),
-        };
-        self.action = Action::Draw {
-            start: at,
-            new: Annotation {
-                shape,
-                color,
-                width,
-            },
-        };
-        Ok(())
-    }
-
-    /// Takes hold of a handle of the selected annotation, or of whatever is hit.
-    fn grab(&mut self, at: Point, hit: Option<usize>) {
-        let reach = self.reach();
-        if let Some((index, a)) = self.selected.zip(self.selected_annotation()) {
-            let handle = a
-                .handles()
-                .iter()
-                .position(|h| Rect::spanning(*h, *h).expand(reach).contains(at));
-            if let Some(handle) = handle {
-                self.action = Action::Resize {
-                    index,
-                    handle,
-                    changed: a.clone(),
-                };
-                return;
-            }
-        }
-        self.selected = hit;
-        if let Some((index, a)) = hit.zip(self.selected_annotation()) {
-            self.action = Action::Move {
-                index,
-                start: at,
-                changed: a.clone(),
-            };
-        }
-    }
-
-    fn double_click(&mut self, window: WindowRef, p: Point) -> Result<()> {
-        self.press(window, p)?;
-        if let (Tool::Select, Action::Move { index, .. }) = (self.tool, &self.action) {
-            let index = *index;
-            self.action = Action::None;
-            self.retype(index);
-        }
-        Ok(())
-    }
-
-    fn mouse_move(&mut self, window: WindowRef, p: Point) -> Result<()> {
-        if !self.mouse_inside {
-            self.mouse_inside = true;
-            window.watch_mouse_leave();
-        }
-        let layout = self.layout();
-        self.hovered = layout.hit(p).filter(|_| self.document.is_some());
-        window::set_cursor(if !layout.middle.contains(p) || self.document.is_none() {
-            Cursor::Arrow
-        } else {
-            match self.tool {
-                Tool::Select => Cursor::Arrow,
-                Tool::Text => Cursor::Text,
-                _ => Cursor::Cross,
-            }
-        });
-
-        let to = self.view.to_image(p);
-        let shift = window::shift_is_down();
-        let Some(document) = &self.document else {
-            return Ok(());
-        };
-        match &mut self.action {
-            Action::None => {}
-            Action::Draw { start, new } => drag_shape(&mut new.shape, *start, to, shift),
-            Action::Move {
-                index,
-                start,
-                changed,
-            } => {
-                let original = &document.annotations()[*index];
-                *changed = original.moved(to.x - start.x, to.y - start.y);
-            }
-            Action::Resize {
-                index,
-                handle,
-                changed,
-            } => *changed = document.annotations()[*index].resized(*handle, to, shift),
-            Action::Crop { start, area } => *area = annotation::drag_box(*start, to, shift),
-            Action::SelectText => return self.put_text_cursor(to, true),
-        }
-        Ok(())
-    }
-
-    fn release(&mut self) {
-        match std::mem::replace(&mut self.action, Action::None) {
-            Action::None | Action::SelectText => {}
-            Action::Draw { new, .. } => {
-                if new.is_big_enough() {
-                    self.edit(|all| all.push(new));
-                }
-            }
-            Action::Move { index, changed, .. } | Action::Resize { index, changed, .. } => {
-                self.edit(|all| all[index] = changed);
-            }
-            Action::Crop { area, .. } => {
-                if let Some(document) = &mut self.document
-                    && annotation::is_dragged(area)
-                    && let Some(crop) = area.intersect(&document.crop())
-                {
-                    document.edit(|edits| edits.crop = crop);
-                    self.is_fitted = true;
-                    self.place_image();
-                }
-            }
-        }
-    }
-
-    // Painting
-
-    fn on_paint(&mut self, window: WindowRef) -> Result<()> {
-        match self.paint(window) {
-            Ok(Frame::Shown) => {}
-            Ok(Frame::DeviceLost) => {
-                self.forget_graphics();
-                window.redraw();
-            }
-            Err(e) => {
-                // An error on every frame would trap the user in messages.
-                self.close(window);
-                return Err(e);
-            }
-        }
-        Ok(())
-    }
-
-    /// The annotations as they look right now, in the middle of a drag as well.
-    fn visible_annotations(&self) -> Vec<Annotation> {
-        let Some(document) = &self.document else {
-            return Vec::new();
-        };
-        let mut all = document.annotations().to_vec();
-        match &self.action {
-            Action::Draw { new, .. } => all.push(new.clone()),
-            Action::Move { index, changed, .. } | Action::Resize { index, changed, .. } => {
-                all[*index] = changed.clone();
-            }
-            _ => {}
-        }
-        // The text being changed is drawn separately, together with its cursor.
-        if let Some(index) = self.typing.as_ref().and_then(|t| t.index) {
-            all.remove(index);
-        }
-        all
-    }
-
-    fn paint(&mut self, window: WindowRef) -> Result<Frame> {
-        let canvas = match self.canvas.take() {
-            Some(canvas) => canvas,
-            None => self.graphics.canvas(window, self.size.0, self.size.1)?,
-        };
-        let annotations = self.visible_annotations();
-        self.load_picture(&canvas)?;
-        canvas.begin();
-        let drawn = self.draw(&canvas, &annotations);
-        let frame = canvas.end();
-        self.canvas = Some(canvas);
-        drawn.and(frame)
-    }
-
-    fn load_picture(&mut self, canvas: &Canvas) -> Result<()> {
-        if let (Some(document), None) = (&self.document, &self.picture) {
-            self.picture = Some(Picture {
-                image: canvas.texture(&document.image)?,
-                mosaic: canvas.texture(&redact::mosaic_tile())?,
-            });
-        }
-        Ok(())
-    }
-
-    fn draw(&self, canvas: &Canvas, annotations: &[Annotation]) -> Result<()> {
-        let theme = theme::current();
-        let (width, height) = self.size;
-        canvas.place(1.0, 0.0, 0.0);
-        canvas.fill(Rect::new(0, 0, width, height), theme.backdrop)?;
-        let layout = self.layout();
-        let (Some(document), Some(picture)) = (&self.document, &self.picture) else {
-            return self.draw_empty(canvas);
-        };
-
-        let background = self.background();
-        let preview_inset = self.preview_inset();
-        canvas.clip(layout.middle);
-        let drawn = (|| {
-            self.place(canvas);
-            const FRAME_RADIUS: f32 = 12.0;
-            if background.is_some() {
-                let mut shadow = document.crop().expand(preview_inset + 3);
-                shadow.top += 5;
-                shadow.bottom += 5;
-                canvas.fill_rounded(shadow, FRAME_RADIUS + 3.0, Color::new(0x000000, 0.12))?;
-            }
-            render::draw_background(
-                canvas,
-                document.crop(),
-                background,
-                preview_inset,
-                FRAME_RADIUS,
-                || {
-                    if self.view.zoom < 1.0 {
-                        canvas.draw_scaled(&picture.image, document.image.bounds());
-                    } else {
-                        canvas.draw(&picture.image, document.crop());
-                    }
-                    for a in annotations {
-                        render::preview_redaction(canvas, &picture.mosaic, a)?;
-                    }
-                    for a in annotations {
-                        render::draw(canvas, a)?;
-                    }
-                    if let Action::Crop { area, .. } = &self.action {
-                        dim_around(canvas, document.crop(), *area)?;
-                    }
-                    if background.is_some() {
-                        self.draw_typing(canvas)?;
-                    }
-                    Ok(())
-                },
-            )?;
-            if background.is_none() {
-                self.draw_typing(canvas)?;
-            }
-            canvas.place(1.0, 0.0, 0.0);
-            self.draw_handles(canvas, annotations)
-        })();
-        canvas.unclip();
-        drawn?;
-
-        let crop = match &self.action {
-            Action::Crop { area, .. } => area.intersect(&document.crop()).unwrap_or(*area),
-            _ => document.crop(),
-        };
-        let output = crop.expand(background.map_or(0, Background::inset));
-        let zoom = (self.view.zoom * 100.0).round();
-        let shown = self.selected_annotation();
-        let style = self.shared.settings();
-        let status = Status {
-            tool: self.tool,
-            color: shown
-                .and_then(|a| COLORS.iter().position(|c| *c == a.color))
-                .unwrap_or(style.color),
-            width: shown
-                .and_then(|a| {
-                    WIDTHS
-                        .iter()
-                        .position(|w| scaled(*w, self.scale) == a.width)
-                })
-                .unwrap_or(style.width),
-            solid: self.solid(),
-            can_undo: document.can_undo(),
-            can_redo: document.can_redo(),
-            background,
-            padding_position: self.padding_position(),
-            info: format!("{} × {}   {zoom}%", output.width(), output.height()),
-            hovered: self.hovered,
-        };
-        layout.draw(canvas, theme, &status)
-    }
-
-    fn place(&self, canvas: &Canvas) {
-        canvas.place(self.view.zoom, self.view.x, self.view.y);
-    }
-
-    fn draw_typing(&self, canvas: &Canvas) -> Result<()> {
-        let Some(typing) = &self.typing else {
-            return Ok(());
-        };
-        let accent = theme::current().accent;
-        let Point { x, y } = typing.at;
-        let text = self.typed_text(typing)?;
-        // One window pixel, however far the image is zoomed.
-        let thin = 1.0 / self.view.zoom;
-        let gap = self.reach() / 2;
-        canvas.outline(text_area(typing.at, &text).expand(gap), thin, accent)?;
-        let selected = typing.edit.selected_utf16();
-        if !selected.is_empty() {
-            for area in text.selection(selected) {
-                let back = Color::new(accent.rgb, TEXT_SELECTION_ALPHA);
-                canvas.fill(area.offset(x, y), back)?;
-            }
-        }
-        canvas.draw_text(&text, typing.at, Color::new(typing.color, 1.0))?;
-        let cursor = text.cursor(typing.edit.cursor_utf16()).offset(x, y);
-        canvas.outline(cursor, thin, accent)
-    }
-
-    fn draw_handles(&self, canvas: &Canvas, annotations: &[Annotation]) -> Result<()> {
-        let Some(a) = self.selected.and_then(|i| annotations.get(i)) else {
-            return Ok(());
-        };
-        let accent = theme::current().accent;
-        if !matches!(a.shape, Shape::Arrow(..) | Shape::Line(..)) {
-            let area = self.view.rect_to_window(a.bounds());
-            canvas.outline(area, self.scale, accent)?;
-        }
-        for handle in a.handles() {
-            let at = self.view.to_window(handle);
-            let area = Rect::spanning(at, at).expand(scaled(HANDLE_SIZE, self.scale) / 2);
-            canvas.fill_ellipse(area, WHITE)?;
-            canvas.stroke_ellipse(area, 1.5 * self.scale, accent)?;
-        }
-        Ok(())
-    }
-
-    fn draw_empty(&self, canvas: &Canvas) -> Result<()> {
-        let theme = theme::current();
-        let (width, height) = self.size;
-        let title = canvas.text("Dán ảnh bằng Ctrl+V", TITLE_FONT * self.scale)?;
-        let more = canvas.text("hoặc kéo một file ảnh vào đây", FONT_SIZE * self.scale)?;
-        let mut y = (height - title.height - more.height) / 2;
-        for (text, color) in [(title, theme.text), (more, theme.muted)] {
-            let x = (width - text.width) / 2;
-            canvas.draw_text(&text, Point { x, y }, color)?;
-            y += text.height;
-        }
-        Ok(())
-    }
-}
-
-fn text_area(at: Point, text: &Text) -> Rect {
-    Rect::new(at.x, at.y, at.x + text.width, at.y + text.height)
-}
-
-/// Continues drawing a new shape while the mouse moves.
-fn drag_shape(shape: &mut Shape, start: Point, to: Point, constrain: bool) {
-    match shape {
-        Shape::Arrow(_, end) | Shape::Line(_, end) => {
-            *end = if constrain {
-                annotation::snap_to_45_degrees(start, to)
-            } else {
-                to
-            };
-        }
-        Shape::Pen(points) => {
-            if points.last() != Some(&to) {
-                points.push(to);
-            }
-        }
-        Shape::Rect(area)
-        | Shape::Ellipse(area)
-        | Shape::Highlight(area)
-        | Shape::Redact(area, _) => *area = annotation::drag_box(start, to, constrain),
-        Shape::Text(..) | Shape::Counter(..) => {}
-    }
-}
-
-/// Darkens what a crop to `keep` would remove.
-fn dim_around(canvas: &Canvas, whole: Rect, keep: Rect) -> Result<()> {
-    let Some(keep) = keep.intersect(&whole) else {
-        return canvas.fill(whole, CROP_DIM);
-    };
-    for part in [
-        Rect::new(whole.left, whole.top, whole.right, keep.top),
-        Rect::new(whole.left, keep.bottom, whole.right, whole.bottom),
-        Rect::new(whole.left, keep.top, keep.left, keep.bottom),
-        Rect::new(keep.right, keep.top, whole.right, keep.bottom),
-    ] {
-        canvas.fill(part, CROP_DIM)?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -1280,7 +775,7 @@ mod tests {
             work_area: Rect::new(1920, -10, 3840, 1030),
             scale: 1.0,
         };
-        let area = |width, height| first_area(Some(Rect::new(0, 0, width, height)), &monitor);
+        let area = |width, height| first_area(Some(Rect::new(0, 0, width, height)), 0, &monitor);
         for (width, height) in [(5, 5), (1200, 600), (3840, 1080)] {
             let r = area(width, height);
             assert_eq!(r.intersect(&monitor.work_area), Some(r));
@@ -1290,7 +785,7 @@ mod tests {
     }
 
     /// An editor whose only annotation is being dragged.
-    fn dragging() -> (State, Window) {
+    pub(super) fn dragging() -> (State, Window) {
         process::init_com();
         let owner = Window::new(Kind::Hidden, Rect::default(), |_, _| {}).unwrap();
         let image = Image {
@@ -1330,6 +825,7 @@ mod tests {
             action: Action::None,
             typing: None,
             hovered: None,
+            text: TextReader::default(),
             mouse_inside: true,
         };
         state.show(document);
@@ -1377,7 +873,8 @@ mod tests {
         let shared = Rc::new(Shared::new(owner.handle(), Default::default()));
         let graphics = Rc::new(Graphics::new().unwrap());
         let monitor = crate::platform::desktop::monitors()[0];
-        let editor = Editor::open(graphics, shared, Some(document), &monitor).unwrap();
+        let editor =
+            Editor::open(graphics, shared, Some(document), &monitor, Start::Editing).unwrap();
         owner.handle().start_timer(SHOWN.as_millis() as u32);
         let start = std::time::Instant::now();
         window::pump_until(|| editor.is_closed() || start.elapsed() >= SHOWN);

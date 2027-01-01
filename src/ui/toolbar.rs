@@ -2,11 +2,11 @@
 //! is, and how it looks.
 
 use super::icons::{self, Icon};
-use super::render::BACKGROUNDS;
 use super::scaled;
-use crate::config::colors::{COLOR_NAMES, COLORS, SWATCH_EDGE, Theme, WHITE};
+use crate::config::colors::{BACKGROUNDS, COLOR_NAMES, COLORS, SWATCH_EDGE, Theme, WHITE};
 use crate::config::layout::annotation::{WIDTH_NAMES, WIDTHS};
 use crate::config::layout::toolbar::*;
+use crate::config::layout::{background, background_bar};
 use crate::document::Background;
 use crate::geometry::{Point, Rect};
 use crate::platform::Result;
@@ -25,6 +25,7 @@ pub enum Tool {
     Text,
     Counter,
     Crop,
+    Read,
 }
 
 struct ToolInfo {
@@ -37,7 +38,7 @@ struct ToolInfo {
 
 const STRAIGHT: &str = "Kéo để vẽ, giữ Shift để thẳng theo góc 45°";
 
-const TOOLS: [ToolInfo; 11] = [
+const TOOLS: [ToolInfo; 12] = [
     info(
         Tool::Select,
         Icon::Select,
@@ -97,6 +98,13 @@ const TOOLS: [ToolInfo; 11] = [
         "Cắt ảnh",
         "Kéo để chọn phần giữ lại, Ctrl+Z để lấy lại",
     ),
+    info(
+        Tool::Read,
+        Icon::ReadText,
+        'O',
+        "Lấy chữ",
+        "Kéo một vùng để chỉ lấy chữ ở đó, Enter để copy chữ rồi đóng",
+    ),
 ];
 
 const fn info(
@@ -138,6 +146,7 @@ pub enum Button {
     Solid,
     Pin,
     Save,
+    Close,
     Background,
     Palette(usize),
     Padding(usize),
@@ -145,12 +154,6 @@ pub enum Button {
 }
 
 const PADDING_LABELS: [&str; 3] = ["Nhỏ", "Vừa", "Rộng"];
-const PALETTE_LABEL_WIDTH: i32 = 68;
-const PADDING_LABEL_WIDTH: i32 = 42;
-const BACKGROUND_BAR_HEIGHT: i32 = 46;
-const PALETTE_SIZE: i32 = 24;
-const PALETTE_BUTTON: i32 = 29;
-const PADDING_BUTTON: i32 = 44;
 
 impl Button {
     fn tip(self) -> Option<String> {
@@ -167,9 +170,10 @@ impl Button {
             Button::Solid => "Che bằng một màu".into(),
             Button::Pin => "Ghim ảnh lên trên mọi cửa sổ".into(),
             Button::Save => "Lưu thành file (Ctrl+S)".into(),
+            Button::Close => "Đóng cửa sổ này (Esc)".into(),
             Button::Background => "Bật hoặc tắt nền đẹp".into(),
             Button::Palette(i) => BACKGROUNDS[i].0.into(),
-            Button::Padding(i) => format!("Viền {} px", Background::PADDING[i]),
+            Button::Padding(i) => format!("Viền {} px", background::PADDING[i]),
             Button::Round => "Bật hoặc tắt bo góc ảnh".into(),
         })
     }
@@ -237,35 +241,43 @@ impl Layout {
             for button in group {
                 let area = Rect::new(x, y, x + px(size), y + px(BUTTON_HEIGHT));
                 buttons.push((button, area));
-                x = area.right + px(2);
+                x = area.right + px(BUTTON_GAP);
             }
         }
 
         let y = bottom.top + (bottom.height() - px(ACTION_HEIGHT)) / 2;
         let mut right = width - px(PADDING);
-        for button in [Button::Save, Button::Pin, Button::Background] {
+        for button in [Button::Close, Button::Save, Button::Pin, Button::Background] {
             let area = Rect::new(right - px(ACTION_BUTTON), y, right, y + px(ACTION_HEIGHT));
             buttons.push((button, area));
-            right = area.left - px(6);
+            right = area.left - px(ACTION_GAP);
         }
         let background_bar = with_background.then(|| {
-            let bar = Rect::new(0, top.bottom, width, top.bottom + px(BACKGROUND_BAR_HEIGHT));
+            let bar = Rect::new(
+                0,
+                top.bottom,
+                width,
+                top.bottom + px(background_bar::HEIGHT),
+            );
             let y = bar.top + (bar.height() - px(BUTTON_HEIGHT)) / 2;
-            let mut x = px(PADDING) + px(PALETTE_LABEL_WIDTH);
+            let mut x = px(PADDING) + px(background_bar::PALETTE_LABEL);
             for (button, size) in (0..BACKGROUNDS.len())
-                .map(|i| (Button::Palette(i), PALETTE_BUTTON))
-                .chain((0..PADDING_LABELS.len()).map(|i| (Button::Padding(i), PADDING_BUTTON)))
+                .map(|i| (Button::Palette(i), background_bar::PALETTE_BUTTON))
+                .chain(
+                    (0..PADDING_LABELS.len())
+                        .map(|i| (Button::Padding(i), background_bar::PADDING_BUTTON)),
+                )
                 .chain([(Button::Round, ACTION_BUTTON)])
             {
                 if matches!(button, Button::Padding(0) | Button::Round) {
                     x += px(GROUP_GAP);
                 }
                 if button == Button::Padding(0) {
-                    x += px(PADDING_LABEL_WIDTH);
+                    x += px(background_bar::PADDING_LABEL);
                 }
                 let area = Rect::new(x, y, x + px(size), y + px(BUTTON_HEIGHT));
                 buttons.push((button, area));
-                x = area.right + px(2);
+                x = area.right + px(BUTTON_GAP);
             }
             bar
         });
@@ -305,27 +317,31 @@ impl Layout {
             canvas.fill(line(bar.bottom - 1), theme.border)?;
             let first = self.area(Button::Padding(0));
             let last = self.area(Button::Padding(PADDING_LABELS.len() - 1));
-            let inset = scaled(2, self.scale);
+            let inset = scaled(background_bar::SEGMENT_INSET, self.scale);
             let segment = Rect::new(
                 first.left - inset,
                 first.top,
                 last.right + inset,
                 last.bottom,
             );
-            canvas.fill_rounded(segment, 7.0 * self.scale, theme.backdrop)?;
+            canvas.fill_rounded(
+                segment,
+                background_bar::SEGMENT_RADIUS * self.scale,
+                theme.backdrop,
+            )?;
             if let Some(position) = status.padding_position {
                 let step = self.area(Button::Padding(1)).left - first.left;
                 let offset = (position * step as f32).round() as i32;
-                let mut indicator = first.expand(-scaled(3, self.scale));
+                let mut indicator = first.expand(-scaled(background_bar::MARK_INSET, self.scale));
                 indicator.left += offset;
                 indicator.right += offset;
                 canvas.fill_rounded(indicator, RADIUS * self.scale, theme.hover)?;
             }
             for x in [
-                first.left - scaled(PADDING_LABEL_WIDTH + GROUP_GAP / 2, self.scale),
+                first.left - scaled(background_bar::PADDING_LABEL + GROUP_GAP / 2, self.scale),
                 last.right + scaled(GROUP_GAP / 2, self.scale),
             ] {
-                let gap = scaled(12, self.scale);
+                let gap = scaled(background_bar::LINE_INSET, self.scale);
                 canvas.fill(
                     Rect::new(x, bar.top + gap, x + 1, bar.bottom - gap),
                     theme.border,
@@ -335,7 +351,8 @@ impl Layout {
                 ("Màu nền:", scaled(PADDING, self.scale)),
                 (
                     "Viền:",
-                    self.area(Button::Padding(0)).left - scaled(PADDING_LABEL_WIDTH, self.scale),
+                    self.area(Button::Padding(0)).left
+                        - scaled(background_bar::PADDING_LABEL, self.scale),
                 ),
             ] {
                 let text = canvas.text(label, FONT_SIZE * self.scale)?;
@@ -411,8 +428,8 @@ impl Layout {
                 let dot = centered(area, scaled(SWATCH_DOT, self.scale));
                 if is_on || is_hovered {
                     let ring = if is_on { theme.accent } else { theme.border };
-                    let gap = scaled(3, self.scale);
-                    canvas.stroke_ellipse(dot.expand(gap), 2.0 * self.scale, ring)?;
+                    let gap = scaled(RING_GAP, self.scale);
+                    canvas.stroke_ellipse(dot.expand(gap), RING_STROKE * self.scale, ring)?;
                 }
                 canvas.fill_ellipse(dot, Color::new(COLORS[i], 1.0))?;
                 canvas.stroke_ellipse(dot, 1.0, SWATCH_EDGE)
@@ -442,16 +459,22 @@ impl Layout {
             }
             Button::Pin => self.draw_text_button(canvas, theme, "Ghim", area, false, is_hovered),
             Button::Save => self.draw_text_button(canvas, theme, "Lưu", area, false, is_hovered),
+            Button::Close => self.draw_text_button(canvas, theme, "Thoát", area, false, is_hovered),
             Button::Background => {
                 self.draw_text_button(canvas, theme, "Khung", area, is_on, is_hovered)
             }
             Button::Palette(i) => {
-                let swatch = centered(area, scaled(PALETTE_SIZE, self.scale));
-                let radius = 6.0 * self.scale;
+                let swatch = centered(area, scaled(background_bar::PALETTE_SIZE, self.scale));
+                let radius = background_bar::PALETTE_RADIUS * self.scale;
                 if is_on || is_hovered {
                     let edge = if is_on { theme.accent } else { theme.muted };
-                    let ring = swatch.expand(scaled(2, self.scale));
-                    canvas.stroke_rounded(ring, radius + self.scale, 1.5 * self.scale, edge)?;
+                    let ring = swatch.expand(scaled(background_bar::PALETTE_RING_GAP, self.scale));
+                    canvas.stroke_rounded(
+                        ring,
+                        radius + self.scale,
+                        background_bar::PALETTE_RING_STROKE * self.scale,
+                        edge,
+                    )?;
                 }
                 canvas.fill_gradient(swatch, radius, BACKGROUNDS[i].1)?;
                 canvas.stroke_rounded(swatch, radius, 1.0, SWATCH_EDGE)
@@ -465,16 +488,20 @@ impl Layout {
                 self.center_label(canvas, PADDING_LABELS[i], area, text)
             }
             Button::Round => {
-                let side = scaled(13, self.scale);
-                let left = area.left + scaled(5, self.scale);
+                let side = scaled(background_bar::CHECK_SIZE, self.scale);
+                let left = area.left + scaled(background_bar::CHECK_INSET, self.scale);
                 let top = area.center().y - side / 2;
                 let check = Rect::new(left, top, left + side, top + side);
                 if is_on {
-                    canvas.fill_rounded(check, 3.0 * self.scale, theme.accent)?;
+                    canvas.fill_rounded(
+                        check,
+                        background_bar::CHECK_RADIUS * self.scale,
+                        theme.accent,
+                    )?;
                     let at = |x, y| (left as f32 + x * self.scale, top as f32 + y * self.scale);
                     canvas.stroke_path(
                         &[at(3.0, 7.0), at(5.5, 9.5), at(10.0, 4.0)],
-                        1.5 * self.scale,
+                        background_bar::CHECK_STROKE * self.scale,
                         WHITE,
                     )?;
                 } else {
@@ -483,10 +510,15 @@ impl Layout {
                     } else {
                         theme.border
                     };
-                    canvas.stroke_rounded(check, 3.0 * self.scale, self.scale, edge)?;
+                    canvas.stroke_rounded(
+                        check,
+                        background_bar::CHECK_RADIUS * self.scale,
+                        self.scale,
+                        edge,
+                    )?;
                 }
                 let label = Rect::new(
-                    check.right + scaled(3, self.scale),
+                    check.right + scaled(background_bar::CHECK_GAP, self.scale),
                     area.top,
                     area.right,
                     area.bottom,
@@ -560,7 +592,7 @@ impl Layout {
             return Ok(());
         };
         let area = self.area(button);
-        let padding = scaled(6, self.scale);
+        let padding = scaled(TIP_PADDING, self.scale);
         let text = canvas.text(&tip, FONT_SIZE * self.scale)?;
         let (width, height) = (text.width + padding * 2, text.height + padding);
         let left = (area.center().x - width / 2)

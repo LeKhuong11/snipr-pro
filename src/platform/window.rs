@@ -31,8 +31,10 @@ const HIDDEN_CLASS: PCWSTR = w!("SniprPro.Hidden");
 const EDITOR_CLASS: PCWSTR = w!("SniprPro.Editor");
 const WM_WINDOWS_CHANGED: u32 = WM_APP + 4;
 const WM_DEACTIVATED: u32 = WM_APP + 5;
-const WM_UPDATE_CHANGED: u32 = WM_APP + 6;
+const WM_WOKEN: u32 = WM_APP + 6;
 const TIMER_ID: usize = 1;
+/// The pencil that Windows uses for handwriting. The `windows` crate has no name for it.
+const IDC_PEN: PCWSTR = PCWSTR(32631 as _);
 const DEFAULT_DPI: f32 = 96.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -88,8 +90,8 @@ pub enum Event {
     WindowsChanged,
     TrayClick,
     TrayMenu,
-    /// The updater has a new state.
-    UpdateChanged,
+    /// Work on another thread has a result.
+    Woken,
     /// Explorer restarted: tray icons must be added again.
     TaskbarCreated,
 }
@@ -114,11 +116,14 @@ pub enum Kind {
 pub enum Cursor {
     Arrow,
     Cross,
+    Pen,
     Text,
     Hidden,
     Move,
     ResizeNwSe,
     ResizeNeSw,
+    ResizeWe,
+    ResizeNs,
 }
 
 struct Shared {
@@ -127,15 +132,15 @@ struct Shared {
     min_size: Cell<(i32, i32)>,
 }
 
-/// Sends `Event::UpdateChanged` to a window from any thread.
+/// Sends `Event::Woken` to a window from any thread.
 #[derive(Clone, Copy)]
-pub struct UpdateSender(isize);
+pub struct Waker(isize);
 
-impl UpdateSender {
-    pub fn send(self) {
+impl Waker {
+    pub fn wake(self) {
         let window = HWND(self.0 as _);
         // SAFETY: a stale handle only makes the call fail.
-        let _ = unsafe { PostMessageW(Some(window), WM_UPDATE_CHANGED, WPARAM(0), LPARAM(0)) };
+        let _ = unsafe { PostMessageW(Some(window), WM_WOKEN, WPARAM(0), LPARAM(0)) };
     }
 }
 
@@ -144,8 +149,8 @@ impl UpdateSender {
 pub struct WindowRef(pub(super) HWND);
 
 impl WindowRef {
-    pub fn update_sender(self) -> UpdateSender {
-        UpdateSender(self.0.0 as isize)
+    pub fn waker(self) -> Waker {
+        Waker(self.0.0 as isize)
     }
 
     pub fn redraw(self) {
@@ -528,11 +533,14 @@ pub fn set_cursor(cursor: Cursor) {
     let name = match cursor {
         Cursor::Arrow => Some(IDC_ARROW),
         Cursor::Cross => Some(IDC_CROSS),
+        Cursor::Pen => Some(IDC_PEN),
         Cursor::Text => Some(IDC_IBEAM),
         Cursor::Hidden => None,
         Cursor::Move => Some(IDC_SIZEALL),
         Cursor::ResizeNwSe => Some(IDC_SIZENWSE),
         Cursor::ResizeNeSw => Some(IDC_SIZENESW),
+        Cursor::ResizeWe => Some(IDC_SIZEWE),
+        Cursor::ResizeNs => Some(IDC_SIZENS),
     };
     // SAFETY: system cursors are shared and never freed.
     unsafe { SetCursor(name.and_then(|name| LoadCursorW(None, name).ok())) };
@@ -615,7 +623,7 @@ fn to_event(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<Even
         WM_DEACTIVATED => Some(Event::Deactivated),
         WM_CLOSE => Some(Event::Close),
         WM_WINDOWS_CHANGED => Some(Event::WindowsChanged),
-        WM_UPDATE_CHANGED => Some(Event::UpdateChanged),
+        WM_WOKEN => Some(Event::Woken),
         WM_PAINT => Some(Event::Paint),
         WM_MOUSEMOVE => Some(Event::MouseMove(point_from(lparam))),
         WM_LBUTTONDOWN => Some(Event::LeftDown(point_from(lparam))),
@@ -715,5 +723,16 @@ fn min_outer_size(hwnd: HWND, inner: (i32, i32)) -> POINT {
     POINT {
         x: outer.right - outer.left,
         y: outer.bottom - outer.top,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_has_a_pen_cursor() {
+        // SAFETY: system cursors are shared and never freed.
+        assert!(unsafe { LoadCursorW(None, IDC_PEN) }.is_ok());
     }
 }

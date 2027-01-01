@@ -17,8 +17,6 @@ use crate::platform::d2d::{Canvas, Frame, Graphics, MAX_SIDE, Texture};
 use crate::platform::desktop::{self, Monitor};
 use crate::platform::window::{self, Cursor, Event, Key, Kind, Window, WindowRef};
 
-const CORNER_REACH: i32 = 12;
-
 pub struct Pin {
     _window: Window,
     closed: Rc<Cell<bool>>,
@@ -319,8 +317,8 @@ impl State {
             x: x + dx,
             y: y + dy,
         };
-        canvas.line(at(-r, -r), at(r, r), 1.5 * scale, WHITE)?;
-        canvas.line(at(-r, r), at(r, -r), 1.5 * scale, WHITE)
+        canvas.line(at(-r, -r), at(r, r), CROSS_STROKE * scale, WHITE)?;
+        canvas.line(at(-r, r), at(r, -r), CROSS_STROKE * scale, WHITE)
     }
 }
 

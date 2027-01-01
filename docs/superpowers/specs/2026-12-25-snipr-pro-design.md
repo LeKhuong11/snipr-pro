@@ -67,15 +67,15 @@ App chụp màn hình cho Windows, viết bằng Rust, siêu nhẹ, đẹp, mở
 ├───────────────────────────────────────────────────┤
 │                   ảnh vừa chụp                    │
 ├───────────────────────────────────────────────────┤
-│ 1280 × 419  100%  gợi ý            [Ghim] [Lưu]   │
+│ 1280 × 419  100%  gợi ý    [Ghim] [Lưu] [Thoát]   │
 └───────────────────────────────────────────────────┘
 ```
 
 | Công cụ | Cách hoạt động |
 |---|---|
 | Chọn **[Bạn]** | Bấm vào một chú thích để dời, đổi cỡ, đổi màu, hoặc nhấn `Delete` để xóa |
-| Mũi tên, đóng khung **[Bạn]** | Kéo để vẽ, theo màu và độ dày đang chọn |
-| Đường thẳng, elip, bút vẽ tay **[Bạn]** | Như trên; nét vẽ tay được làm mượt |
+| Mũi tên, đóng khung **[Bạn]** | Kéo để vẽ, theo màu và độ dày đang chọn. |
+| Đường thẳng, elip, bút vẽ tay **[Bạn]** | Như trên; nét vẽ tay được làm mượt, con trỏ chuột là hình bút chì |
 | Highlight **[Bạn]** | Kéo để tô một vùng bằng màu trong suốt, chữ bên dưới vẫn rõ |
 | Che **[Bạn]** | Hai kiểu: mosaic (mặc định) và tô đặc. Xem mục 4 |
 | Chữ **[Đề xuất]** | Bấm rồi gõ, phải gõ được tiếng Việt bằng UniKey và EVKey |
@@ -83,12 +83,14 @@ App chụp màn hình cho Windows, viết bằng Rust, siêu nhẹ, đẹp, mở
 | Cắt ảnh **[Đề xuất]** | Chỉnh lại vùng nếu chọn dư |
 | Undo/redo **[Đề xuất]** | Áp dụng cho mọi thao tác, kể cả dời, xóa và cắt ảnh |
 
+- Khi đang chọn mũi tên, đường thẳng, đóng khung, elip hoặc highlight, rê chuột lên hình cùng loại đã vẽ thì con trỏ thành mũi tên 4 chiều và kéo để dời hình đó. Khung và elip rỗng nên phải rê lên đường viền. **[Bạn]**
+- Rê chuột lên chấm tròn của hình đang chọn thì con trỏ thành mũi tên 2 đầu theo hướng đổi cỡ. **[Bạn]**
 - Giữ `Shift` khi vẽ: mũi tên và đường thẳng bám theo góc 45°, khung thành hình vuông, elip thành hình tròn. **[Bạn]**
 - Thanh dưới hiện một dòng gợi ý theo công cụ đang chọn. **[Đề xuất]**
 - 7 màu có sẵn: đỏ, cam, vàng, xanh lá, xanh dương, đen, trắng. 3 độ dày nét. App nhớ lựa chọn lần trước.
 - `Ctrl` + lăn chuột để zoom.
 - Sửa xong dán được ngay: app tự copy bản đã sửa khi chuyển sang cửa sổ khác hoặc đóng cửa sổ sửa. Không có thay đổi mới thì không đụng vào clipboard. **[Bạn]**
-- Không có nút Copy, vì app đã tự copy. **[Bạn]** `Enter` hoặc `Ctrl+C`: copy bản đã sửa rồi đóng. `Ctrl+S`: lưu PNG qua hộp thoại, có sẵn tên theo ngày giờ. `Esc`: đóng.
+- Không có nút Copy, vì app đã tự copy. **[Bạn]** `Enter` hoặc `Ctrl+C`: copy bản đã sửa rồi đóng. `Ctrl+S`: lưu PNG qua hộp thoại, có sẵn tên theo ngày giờ. `Esc` hoặc nút **Thoát**: đóng cửa sổ sửa, app vẫn chạy ngầm. **[Bạn]**
 - Khi đang gõ chữ, `Enter` xuống dòng, `Esc` kết thúc ô chữ, `Ctrl+C` copy chữ đang chọn.
 - Đóng cửa sổ không hỏi lại, vì ảnh kèm chú thích vẫn mở lại được từ khay (mục 3.5).
 - Mỗi ảnh mở một cửa sổ riêng. Màu sáng/tối theo chế độ hệ thống của Windows, giống popup.
@@ -165,7 +167,7 @@ App chụp màn hình cho Windows, viết bằng Rust, siêu nhẹ, đẹp, mở
 
 - **Hỗ trợ:** Windows 10 và 11. Giả định bạn dùng trước, chia sẻ sau nếu cần. Bộ cài MSI cài cho từng người dùng, không cần quyền admin, có ô khởi động cùng Windows tick sẵn.
 - **Không làm [Bạn]:** chụp lại vùng vừa rồi, quay video, Khung, spotlight, hẹn giờ, lịch sử lưu trên ổ đĩa.
-- **Chưa làm [Bạn]:** copy chữ trong ảnh (OCR). Trên máy hiện tại, bộ nhận dạng có sẵn của Windows chỉ đọc được tiếng Anh. Sau này thêm được dưới dạng một nút trong cửa sổ sửa.
+- **Lấy chữ:** chọn khi chụp hoặc trong cửa sổ sửa. Xem [thiết kế OCR](2026-12-30-copy-text-design.md).
 - **Không làm [Đề xuất]:** upload cloud, ghép nhiều ảnh thành một.
 
 ## 8. Tiêu chí hoàn thành

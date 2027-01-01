@@ -1,4 +1,7 @@
-//! The look shared by the cards in the bottom-right corner.
+//! What the cards in the bottom-right corner have in common.
+
+pub mod layout;
+pub mod window;
 
 use super::scaled;
 use crate::config::colors::{BRAND, BRAND_HOVER, POPUP_SHADOW, Theme, WHITE};
@@ -20,7 +23,7 @@ pub fn draw_back(canvas: &Canvas, card: Rect, scale: f32, theme: &Theme) -> Resu
     let px = |size| scaled(size, scale);
     // Stacked faint layers look like one soft shadow.
     for spread in 1..px(MARGIN) {
-        let layer = card.expand(spread).offset(0, px(2));
+        let layer = card.expand(spread).offset(0, px(SHADOW_DROP));
         canvas.fill_rounded(
             layer,
             CARD_RADIUS * scale + spread as f32,
@@ -73,8 +76,52 @@ pub fn draw_close(
         x: x + dx,
         y: y + dy,
     };
-    canvas.line(at(-r, -r), at(r, r), 1.5 * scale, theme.muted)?;
-    canvas.line(at(-r, r), at(r, -r), 1.5 * scale, theme.muted)
+    canvas.line(at(-r, -r), at(r, r), CROSS_STROKE * scale, theme.muted)?;
+    canvas.line(at(-r, r), at(r, -r), CROSS_STROKE * scale, theme.muted)
+}
+
+pub fn draw_tick(
+    canvas: &Canvas,
+    area: Rect,
+    is_ticked: bool,
+    scale: f32,
+    theme: &Theme,
+) -> Result<()> {
+    let radius = BUTTON_RADIUS * scale;
+    if !is_ticked {
+        canvas.fill_rounded(area, radius, theme.muted)?;
+        return canvas.fill_rounded(area.expand(-1), radius - 1.0, theme.surface);
+    }
+    canvas.fill_rounded(area, radius, Color::new(BRAND, 1.0))?;
+    let at = |x: f32, y: f32| {
+        let size = area.width() as f32;
+        (area.left as f32 + x * size, area.top as f32 + y * size)
+    };
+    let mark = [at(0.22, 0.52), at(0.42, 0.72), at(0.78, 0.3)];
+    canvas.stroke_path(&mark, TICK_STROKE * scale, WHITE)
+}
+
+/// The same picture as `assets/icon.ico`, on a grid of 32 units.
+pub fn draw_logo(canvas: &Canvas, area: Rect) -> Result<()> {
+    const GRID: f32 = 32.0;
+    let unit = area.width() as f32 / GRID;
+    canvas.fill_rounded(area, 7.0 * unit, Color::new(BRAND, 1.0))?;
+    let at = |v: i32| (v as f32 * unit).round() as i32;
+    let far = |v: i32| area.width() - at(v);
+    let fill = |x0, y0, x1, y1| {
+        let part = Rect::new(x0, y0, x1, y1).offset(area.left, area.top);
+        canvas.fill(part, WHITE)
+    };
+    let (outer, inner, end) = (7, 10, 14);
+    for (top, bottom) in [(at(outer), at(inner)), (far(inner), far(outer))] {
+        fill(at(outer), top, at(end), bottom)?;
+        fill(far(end), top, far(outer), bottom)?;
+    }
+    for (left, right) in [(at(outer), at(inner)), (far(inner), far(outer))] {
+        fill(left, at(outer), right, at(end))?;
+        fill(left, far(end), right, far(outer))?;
+    }
+    Ok(())
 }
 
 /// Shadow layers get fainter towards the outside.

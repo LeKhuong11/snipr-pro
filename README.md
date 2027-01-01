@@ -25,13 +25,15 @@
 2. Press **`Win+Shift+S`** and select an area.
 3. Paste it anywhere, or click the small preview in the corner to edit it first.
 
-Snipr Pro runs in the background, with an icon next to the clock. You can remove it in Windows **Settings > Apps**.
+Snipr Pro runs in the background, with an icon next to the clock. You can remove it in Windows **Settings > Apps**. To start it with Windows, turn on **Khởi động cùng Windows** in the menu of the icon, or keep the box ticked in the installer.
 
 > The app's menus are in Vietnamese for now. The installer is in English.
 
 **Windows may show a warning** when you open the installer, because it is not code-signed yet. Download it only from this page. To check the file, run `Get-FileHash snipr-pro.msi` in PowerShell and compare the result with the SHA-256 on the [release page](https://github.com/LeKhuong11/snipr-pro/releases/latest).
 
 ## ✨ Features
+
+Read text in Vietnamese, English and Japanese. Choose **Lấy chữ** while capturing or in the editor. OCR uses Tesseract and Leptonica. See the [third-party licenses](ocr/LICENSES.txt).
 
 <img src="docs/images/popup.png" align="right" width="320" alt="The preview shown after a capture">
 
@@ -43,8 +45,9 @@ Snipr Pro runs in the background, with an icon next to the clock. You can remove
 - 🔒 Hide details so that nobody can recover them from the edited image
 - 📌 Pin an image on top of other windows
 - 🖱️ Drag an image from the preview into another app
-- 📋 Edit an image from the clipboard
+- 📋 Choose **Sửa ảnh từ clipboard** in the tray menu to edit an image from the clipboard or a file you drop into the editor
 - 🕘 Reopen up to 5 recent images from the tray icon
+- 🔄 Turn on **Báo khi có bản mới** in the tray menu to hear about new versions and update with one click
 
 After editing, switch to another app and paste. The edited image is already copied.
 
@@ -69,7 +72,7 @@ After editing, switch to another app and paste. The edited image is already copi
 ## 🔐 Privacy
 
 - **Your images are never uploaded.** There is no account, no ads and no usage tracking.
-- **The internet is used only for updates.** The app contacts GitHub only if you turn on **Báo khi có bản mới** (tell me about new versions) in the tray menu, which is off by default, or when you choose to install an update. As with any download, GitHub sees your IP address.
+- The app contacts GitHub for optional updates and when you choose to download the OCR engine or languages. GitHub sees your IP address. Recognition runs locally. The MSI removes the downloaded files on uninstall. If using the standalone exe, delete `%LOCALAPPDATA%\snipr-pro\ocr` manually.
 - **Your typing is never recorded.** Windows reserves `Win+Shift+S`, so the app needs a keyboard hook, which lets it see key presses, to use that shortcut. It only checks for this shortcut and does not store or send any keys. You can read [the code](src/platform/hotkey.rs).
 - **Captures go to the clipboard.** If Windows clipboard history (`Win+V`) is on, the original capture stays there even after you hide details in the edited image. The app asks Windows not to sync originals to your other devices. Edited images may sync if you turned that on in Windows.
 - **Little is kept on disk.** Recent images are held in memory until you quit. Images you drag out of the preview are written to a temporary folder, which is cleared when the app quits and starts. Your settings are in `%APPDATA%\snipr-pro` and stay there after you uninstall.

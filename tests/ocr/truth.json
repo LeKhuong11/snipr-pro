@@ -1,0 +1,498 @@
+{
+ "eng-text-12-light": {
+  "lang": "eng",
+  "kind": "text",
+  "size": 12,
+  "dark": false,
+  "want": [
+   "Your order has been confirmed and will ship tomorrow.",
+   "Please check the payment settings before you continue.",
+   "Total: $1,249.50 (tax included), due 15/01/2027",
+   "Contact support@example.com or call 555-0142.",
+   "The file could not be saved because the disk is full.",
+   "Last updated 3 minutes ago by Customer 7",
+   "Error 404: page not found. Try again later.",
+   "Choose which windows, areas and colors to capture."
+  ]
+ },
+ "eng-text-12-dark": {
+  "lang": "eng",
+  "kind": "text",
+  "size": 12,
+  "dark": true,
+  "want": [
+   "Your order has been confirmed and will ship tomorrow.",
+   "Please check the payment settings before you continue.",
+   "Total: $1,249.50 (tax included), due 15/01/2027",
+   "Contact support@example.com or call 555-0142.",
+   "The file could not be saved because the disk is full.",
+   "Last updated 3 minutes ago by Customer 7",
+   "Error 404: page not found. Try again later.",
+   "Choose which windows, areas and colors to capture."
+  ]
+ },
+ "eng-text-14-light": {
+  "lang": "eng",
+  "kind": "text",
+  "size": 14,
+  "dark": false,
+  "want": [
+   "Your order has been confirmed and will ship tomorrow.",
+   "Please check the payment settings before you continue.",
+   "Total: $1,249.50 (tax included), due 15/01/2027",
+   "Contact support@example.com or call 555-0142.",
+   "The file could not be saved because the disk is full.",
+   "Last updated 3 minutes ago by Customer 7",
+   "Error 404: page not found. Try again later.",
+   "Choose which windows, areas and colors to capture."
+  ]
+ },
+ "eng-text-14-dark": {
+  "lang": "eng",
+  "kind": "text",
+  "size": 14,
+  "dark": true,
+  "want": [
+   "Your order has been confirmed and will ship tomorrow.",
+   "Please check the payment settings before you continue.",
+   "Total: $1,249.50 (tax included), due 15/01/2027",
+   "Contact support@example.com or call 555-0142.",
+   "The file could not be saved because the disk is full.",
+   "Last updated 3 minutes ago by Customer 7",
+   "Error 404: page not found. Try again later.",
+   "Choose which windows, areas and colors to capture."
+  ]
+ },
+ "eng-text-18-light": {
+  "lang": "eng",
+  "kind": "text",
+  "size": 18,
+  "dark": false,
+  "want": [
+   "Your order has been confirmed and will ship tomorrow.",
+   "Please check the payment settings before you continue.",
+   "Total: $1,249.50 (tax included), due 15/01/2027",
+   "Contact support@example.com or call 555-0142.",
+   "The file could not be saved because the disk is full.",
+   "Last updated 3 minutes ago by Customer 7",
+   "Error 404: page not found. Try again later.",
+   "Choose which windows, areas and colors to capture."
+  ]
+ },
+ "vie-text-12-light": {
+  "lang": "vie",
+  "kind": "text",
+  "size": 12,
+  "dark": false,
+  "want": [
+   "Đơn hàng của bạn đã được xác nhận và sẽ giao vào ngày mai.",
+   "Vui lòng kiểm tra lại phần cài đặt thanh toán trước khi tiếp tục.",
+   "Tổng cộng: 2.490.000 đ (đã gồm thuế), hạn 15/01/2027",
+   "Không lưu được tệp vì ổ đĩa đã đầy.",
+   "Người dùng chưa nhận được thông báo khi cập nhật ứng dụng.",
+   "Những chữ dễ nhầm dấu: chỗ ở, mỡ, mở, mớ, mợ, nữa, nửa.",
+   "Lỗi 404: không tìm thấy trang. Hãy thử lại sau ít phút.",
+   "Quyền riêng tư: ảnh của bạn luôn nằm trên máy."
+  ]
+ },
+ "vie-text-12-dark": {
+  "lang": "vie",
+  "kind": "text",
+  "size": 12,
+  "dark": true,
+  "want": [
+   "Đơn hàng của bạn đã được xác nhận và sẽ giao vào ngày mai.",
+   "Vui lòng kiểm tra lại phần cài đặt thanh toán trước khi tiếp tục.",
+   "Tổng cộng: 2.490.000 đ (đã gồm thuế), hạn 15/01/2027",
+   "Không lưu được tệp vì ổ đĩa đã đầy.",
+   "Người dùng chưa nhận được thông báo khi cập nhật ứng dụng.",
+   "Những chữ dễ nhầm dấu: chỗ ở, mỡ, mở, mớ, mợ, nữa, nửa.",
+   "Lỗi 404: không tìm thấy trang. Hãy thử lại sau ít phút.",
+   "Quyền riêng tư: ảnh của bạn luôn nằm trên máy."
+  ]
+ },
+ "vie-text-14-light": {
+  "lang": "vie",
+  "kind": "text",
+  "size": 14,
+  "dark": false,
+  "want": [
+   "Đơn hàng của bạn đã được xác nhận và sẽ giao vào ngày mai.",
+   "Vui lòng kiểm tra lại phần cài đặt thanh toán trước khi tiếp tục.",
+   "Tổng cộng: 2.490.000 đ (đã gồm thuế), hạn 15/01/2027",
+   "Không lưu được tệp vì ổ đĩa đã đầy.",
+   "Người dùng chưa nhận được thông báo khi cập nhật ứng dụng.",
+   "Những chữ dễ nhầm dấu: chỗ ở, mỡ, mở, mớ, mợ, nữa, nửa.",
+   "Lỗi 404: không tìm thấy trang. Hãy thử lại sau ít phút.",
+   "Quyền riêng tư: ảnh của bạn luôn nằm trên máy."
+  ]
+ },
+ "vie-text-14-dark": {
+  "lang": "vie",
+  "kind": "text",
+  "size": 14,
+  "dark": true,
+  "want": [
+   "Đơn hàng của bạn đã được xác nhận và sẽ giao vào ngày mai.",
+   "Vui lòng kiểm tra lại phần cài đặt thanh toán trước khi tiếp tục.",
+   "Tổng cộng: 2.490.000 đ (đã gồm thuế), hạn 15/01/2027",
+   "Không lưu được tệp vì ổ đĩa đã đầy.",
+   "Người dùng chưa nhận được thông báo khi cập nhật ứng dụng.",
+   "Những chữ dễ nhầm dấu: chỗ ở, mỡ, mở, mớ, mợ, nữa, nửa.",
+   "Lỗi 404: không tìm thấy trang. Hãy thử lại sau ít phút.",
+   "Quyền riêng tư: ảnh của bạn luôn nằm trên máy."
+  ]
+ },
+ "vie-text-18-light": {
+  "lang": "vie",
+  "kind": "text",
+  "size": 18,
+  "dark": false,
+  "want": [
+   "Đơn hàng của bạn đã được xác nhận và sẽ giao vào ngày mai.",
+   "Vui lòng kiểm tra lại phần cài đặt thanh toán trước khi tiếp tục.",
+   "Tổng cộng: 2.490.000 đ (đã gồm thuế), hạn 15/01/2027",
+   "Không lưu được tệp vì ổ đĩa đã đầy.",
+   "Người dùng chưa nhận được thông báo khi cập nhật ứng dụng.",
+   "Những chữ dễ nhầm dấu: chỗ ở, mỡ, mở, mớ, mợ, nữa, nửa.",
+   "Lỗi 404: không tìm thấy trang. Hãy thử lại sau ít phút.",
+   "Quyền riêng tư: ảnh của bạn luôn nằm trên máy."
+  ]
+ },
+ "jpn-text-12-light": {
+  "lang": "jpn",
+  "kind": "text",
+  "size": 12,
+  "dark": false,
+  "want": [
+   "ご注文を確認しました。明日発送いたします。",
+   "続ける前に、お支払いの設定をご確認ください。",
+   "合計：12,490円（税込）、期限 2027年1月15日",
+   "ディスクの空き容量が不足しているため、保存できませんでした。",
+   "アプリの更新後、ユーザーに通知が届いていません。",
+   "お問い合わせは support@example.com までご連絡ください。",
+   "エラー404：ページが見つかりません。",
+   "範囲やウィンドウを選択して、画面を撮影します。"
+  ]
+ },
+ "jpn-text-12-dark": {
+  "lang": "jpn",
+  "kind": "text",
+  "size": 12,
+  "dark": true,
+  "want": [
+   "ご注文を確認しました。明日発送いたします。",
+   "続ける前に、お支払いの設定をご確認ください。",
+   "合計：12,490円（税込）、期限 2027年1月15日",
+   "ディスクの空き容量が不足しているため、保存できませんでした。",
+   "アプリの更新後、ユーザーに通知が届いていません。",
+   "お問い合わせは support@example.com までご連絡ください。",
+   "エラー404：ページが見つかりません。",
+   "範囲やウィンドウを選択して、画面を撮影します。"
+  ]
+ },
+ "jpn-text-14-light": {
+  "lang": "jpn",
+  "kind": "text",
+  "size": 14,
+  "dark": false,
+  "want": [
+   "ご注文を確認しました。明日発送いたします。",
+   "続ける前に、お支払いの設定をご確認ください。",
+   "合計：12,490円（税込）、期限 2027年1月15日",
+   "ディスクの空き容量が不足しているため、保存できませんでした。",
+   "アプリの更新後、ユーザーに通知が届いていません。",
+   "お問い合わせは support@example.com までご連絡ください。",
+   "エラー404：ページが見つかりません。",
+   "範囲やウィンドウを選択して、画面を撮影します。"
+  ]
+ },
+ "jpn-text-14-dark": {
+  "lang": "jpn",
+  "kind": "text",
+  "size": 14,
+  "dark": true,
+  "want": [
+   "ご注文を確認しました。明日発送いたします。",
+   "続ける前に、お支払いの設定をご確認ください。",
+   "合計：12,490円（税込）、期限 2027年1月15日",
+   "ディスクの空き容量が不足しているため、保存できませんでした。",
+   "アプリの更新後、ユーザーに通知が届いていません。",
+   "お問い合わせは support@example.com までご連絡ください。",
+   "エラー404：ページが見つかりません。",
+   "範囲やウィンドウを選択して、画面を撮影します。"
+  ]
+ },
+ "jpn-text-18-light": {
+  "lang": "jpn",
+  "kind": "text",
+  "size": 18,
+  "dark": false,
+  "want": [
+   "ご注文を確認しました。明日発送いたします。",
+   "続ける前に、お支払いの設定をご確認ください。",
+   "合計：12,490円（税込）、期限 2027年1月15日",
+   "ディスクの空き容量が不足しているため、保存できませんでした。",
+   "アプリの更新後、ユーザーに通知が届いていません。",
+   "お問い合わせは support@example.com までご連絡ください。",
+   "エラー404：ページが見つかりません。",
+   "範囲やウィンドウを選択して、画面を撮影します。"
+  ]
+ },
+ "mix-text-14-light": {
+  "lang": "mix",
+  "kind": "text",
+  "size": 14,
+  "dark": false,
+  "want": [
+   "注文番号 1002 の支払いエラーを確認してください。",
+   "Đơn 1002 bị lỗi thanh toán, cần kiểm tra lại.",
+   "Order 1002: payment failed, please retry.",
+   "設定画面の「保存」ボタンが動作しません。",
+   "Nút lưu ở màn hình cài đặt không hoạt động."
+  ]
+ },
+ "mix-text-14-dark": {
+  "lang": "mix",
+  "kind": "text",
+  "size": 14,
+  "dark": true,
+  "want": [
+   "注文番号 1002 の支払いエラーを確認してください。",
+   "Đơn 1002 bị lỗi thanh toán, cần kiểm tra lại.",
+   "Order 1002: payment failed, please retry.",
+   "設定画面の「保存」ボタンが動作しません。",
+   "Nút lưu ở màn hình cài đặt không hoạt động."
+  ]
+ },
+ "eng-cells-14-light": {
+  "lang": "eng",
+  "kind": "cells",
+  "size": 14,
+  "dark": false,
+  "want": [
+   "Order",
+   "Customer",
+   "Total",
+   "Status",
+   "#1001",
+   "Customer 1",
+   "$249.00",
+   "Completed",
+   "#1002",
+   "Customer 2",
+   "$1,890.00",
+   "Payment failed",
+   "#1003",
+   "Customer 3",
+   "$99.00",
+   "Shipping"
+  ]
+ },
+ "vie-cells-14-light": {
+  "lang": "vie",
+  "kind": "cells",
+  "size": 14,
+  "dark": false,
+  "want": [
+   "Mã đơn",
+   "Khách hàng",
+   "Tổng tiền",
+   "Trạng thái",
+   "#1001",
+   "Nguyễn Văn A",
+   "2.490.000 đ",
+   "Hoàn tất",
+   "#1002",
+   "Trần Thị B",
+   "18.900.000 đ",
+   "Lỗi thanh toán",
+   "#1003",
+   "Lê Văn C",
+   "990.000 đ",
+   "Đang giao"
+  ]
+ },
+ "jpn-cells-14-light": {
+  "lang": "jpn",
+  "kind": "cells",
+  "size": 14,
+  "dark": false,
+  "want": [
+   "注文番号",
+   "お客様名",
+   "合計金額",
+   "状態",
+   "#1001",
+   "山田太郎",
+   "12,490円",
+   "完了",
+   "#1002",
+   "佐藤花子",
+   "8,900円",
+   "支払いエラー",
+   "#1003",
+   "鈴木一郎",
+   "990円",
+   "発送中"
+  ]
+ },
+ "jpn-cells-12-light": {
+  "lang": "jpn",
+  "kind": "cells",
+  "size": 12,
+  "dark": false,
+  "want": [
+   "商品名",
+   "在庫",
+   "価格",
+   "担当者",
+   "有線マウス",
+   "25個",
+   "1,980円",
+   "田中",
+   "外付けキーボード",
+   "8個",
+   "6,400円",
+   "高橋",
+   "電源ケーブル",
+   "130本",
+   "750円",
+   "中村"
+  ]
+ },
+ "jpn-cells-13-dark": {
+  "lang": "jpn",
+  "kind": "cells",
+  "size": 13,
+  "dark": true,
+  "want": [
+   "日付",
+   "種類",
+   "金額",
+   "備考",
+   "1月15日",
+   "交通費",
+   "1,240円",
+   "東京駅まで",
+   "1月18日",
+   "会議費",
+   "3,600円",
+   "昼食代",
+   "1月22日",
+   "通信費",
+   "5,500円",
+   "未確認"
+  ]
+ },
+ "jpn-cells-14-dark": {
+  "lang": "jpn",
+  "kind": "cells",
+  "size": 14,
+  "dark": true,
+  "want": [
+   "社員番号",
+   "氏名",
+   "部署",
+   "勤務地",
+   "2041",
+   "伊藤健太",
+   "営業部",
+   "大阪",
+   "2042",
+   "渡辺美咲",
+   "開発部",
+   "福岡",
+   "2043",
+   "小林大輔",
+   "人事部",
+   "札幌"
+  ]
+ },
+ "jpn-cells-16-light": {
+  "lang": "jpn",
+  "kind": "cells",
+  "size": 16,
+  "dark": false,
+  "want": [
+   "会議室",
+   "開始時刻",
+   "終了時刻",
+   "予約者",
+   "第一会議室",
+   "9:30",
+   "10:30",
+   "加藤",
+   "第二会議室",
+   "13:00",
+   "14:45",
+   "吉田",
+   "応接室",
+   "16:15",
+   "17:00",
+   "山本"
+  ]
+ },
+ "jpn-cells-18-light": {
+  "lang": "jpn",
+  "kind": "cells",
+  "size": 18,
+  "dark": false,
+  "want": [
+   "設定項目",
+   "現在の値",
+   "変更後",
+   "画面の明るさ",
+   "自動",
+   "手動",
+   "通知音",
+   "有効",
+   "無効",
+   "保存場所",
+   "ローカル",
+   "共有フォルダ"
+  ]
+ },
+ "mix-cells-14-light": {
+  "lang": "mix",
+  "kind": "cells",
+  "size": 14,
+  "dark": false,
+  "want": [
+   "注文番号",
+   "Customer",
+   "Total",
+   "状態",
+   "#2001",
+   "Customer 4",
+   "$120.00",
+   "完了",
+   "#2002",
+   "Customer 5",
+   "$75.50",
+   "発送中",
+   "#2003",
+   "Customer 6",
+   "$310.00",
+   "保留"
+  ]
+ },
+ "mix-cells-14-dark": {
+  "lang": "mix",
+  "kind": "cells",
+  "size": 14,
+  "dark": true,
+  "want": [
+   "日本語",
+   "Tiếng Việt",
+   "保存する",
+   "Lưu lại",
+   "設定画面",
+   "Màn hình cài đặt",
+   "支払い方法",
+   "Phương thức thanh toán",
+   "再試行",
+   "Thử lại"
+  ]
+ }
+}

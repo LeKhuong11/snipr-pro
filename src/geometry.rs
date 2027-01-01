@@ -63,6 +63,16 @@ impl Rect {
         (!r.is_empty()).then_some(r)
     }
 
+    /// The smallest rectangle around both.
+    pub fn cover(&self, other: &Rect) -> Self {
+        Self::new(
+            self.left.min(other.left),
+            self.top.min(other.top),
+            self.right.max(other.right),
+            self.bottom.max(other.bottom),
+        )
+    }
+
     /// Grows every side by `by` pixels; negative values shrink.
     pub fn expand(&self, by: i32) -> Self {
         Self::new(

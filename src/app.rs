@@ -15,7 +15,7 @@ use crate::recent::Recent;
 use crate::selection::Outcome;
 use crate::settings;
 use crate::stitch::Stitch;
-use crate::ui::editor::Editor;
+use crate::ui::editor::{Editor, Start};
 use crate::ui::overlay::{self, Overlay, Snapshot};
 use crate::ui::pin::Pin;
 use crate::ui::popup::{Next, Popup};
@@ -98,7 +98,7 @@ pub fn run(is_updated: bool) -> Result<End> {
     } else if !is_updated {
         tray.notify(RUNNING);
     }
-    let mut updater = Updater::new(window.handle().update_sender());
+    let mut updater = Updater::new(window.handle().waker());
     updater.watch();
     let new = App::new(graphics, tray, shared, updater);
     if is_updated {
@@ -146,7 +146,7 @@ impl App {
                 match popup.next() {
                     Some(Next::Edit) => {
                         let document = self.recent.borrow_mut().take_image(&popup.image);
-                        self.open_editor(document, &popup.monitor);
+                        self.open_editor(document, &popup.monitor, Start::Editing);
                     }
                     Some(Next::Pin) => self.pin(popup.image.clone(), popup.center),
                     None => {}
@@ -346,13 +346,13 @@ impl App {
         let cursor = window::cursor_position().unwrap_or_default();
         let monitor = monitors.iter().find(|m| m.area.contains(cursor));
         if let Some(monitor) = monitor.or(monitors.first()) {
-            self.open_editor(document, monitor);
+            self.open_editor(document, monitor, Start::Editing);
         }
     }
 
-    fn open_editor(&self, document: Option<Document>, monitor: &Monitor) {
+    fn open_editor(&self, document: Option<Document>, monitor: &Monitor, start: Start) {
         let (graphics, shared) = (self.graphics.clone(), self.shared.clone());
-        match Editor::open(graphics, shared, document, monitor) {
+        match Editor::open(graphics, shared, document, monitor, start) {
             Ok(editor) => self.editors.borrow_mut().push(editor),
             Err(e) => self
                 .tray
@@ -396,6 +396,14 @@ impl App {
                 Some(image) => self.deliver(window, image, area.center(), &snapshot),
                 None => Ok(()),
             },
+            Outcome::Text(area) => {
+                let monitor = snapshot.monitor_at(snapshot.on_screen(area.center()));
+                if let Some((image, monitor)) = snapshot.image.crop(area).zip(monitor) {
+                    let document = Document::new(Rc::new(image), process::clock_time());
+                    self.open_editor(Some(document), monitor, Start::ReadingText);
+                }
+                Ok(())
+            }
             Outcome::Color(at) => match snapshot.image.hex_color(at) {
                 Some(color) => clipboard::write_text(window, &color),
                 None => Ok(()),
@@ -446,7 +454,7 @@ impl App {
                     .notify("Đã chụp cuộn, nhưng chưa sao chép được ảnh.");
             }
             let document = Document::new(Rc::new(image), process::clock_time());
-            self.open_editor(Some(document), monitor);
+            self.open_editor(Some(document), monitor, Start::Editing);
         }
         Ok(())
     }
@@ -463,16 +471,8 @@ impl App {
         let image = Rc::new(image);
         let document = Document::new(image.clone(), process::clock_time());
         self.recent.borrow_mut().add(document);
-        let center = Point {
-            x: center.x + snapshot.origin.x,
-            y: center.y + snapshot.origin.y,
-        };
-        let monitors = &snapshot.monitors;
-        let monitor = monitors
-            .iter()
-            .find(|m| m.area.contains(center))
-            .or(monitors.first());
-        if let Some(monitor) = monitor {
+        let center = snapshot.on_screen(center);
+        if let Some(monitor) = snapshot.monitor_at(center) {
             let popup = Popup::show(
                 self.graphics.clone(),
                 window,
@@ -548,7 +548,7 @@ mod tests {
             graphics,
             Tray::new(owner).unwrap(),
             shared,
-            Updater::new(owner.update_sender()),
+            Updater::new(owner.waker()),
         );
         new.popup.replace(Some(popup.unwrap()));
         new.recent

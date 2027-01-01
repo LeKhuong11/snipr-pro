@@ -10,7 +10,8 @@ category: stack
 ## Detect first
 
 - Read `docs/superpowers/specs/2026-12-25-snipr-pro-design.md`. It is the
-  source of truth for behavior; section 4 holds the safety rules.
+  source of truth for behavior; section 4 holds the safety rules. For reading
+  text from pictures, read `2026-12-30-copy-text-design.md` in the same folder.
 - Read `Cargo.toml` for the `windows` crate version and enabled features. A
   Win32 API needs its namespace feature enabled before it compiles.
 - Look at how an existing module wraps the same kind of API before adding a new
@@ -31,6 +32,7 @@ category: stack
   (geometry, annotation model, undo stack, image flattening) is safe Rust with
   no `windows` imports, so it runs under `cargo test`.
 - Every `unsafe` block gets a `// SAFETY:` line saying why the call is sound.
+  Clippy checks this, and that `unsafe` stays in `src/platform/`.
 - No `unwrap()` or `expect()` outside tests: the app runs in the background and
   a crash silently removes the hotkey. Return `Result` and report at the edge.
 - Coordinates are physical pixels in `i32`. Never assume the origin is the
@@ -100,8 +102,11 @@ category: stack
 - The auto-copied original goes into clipboard history (Win+V) but is excluded
   from cloud sync;
   the edited copy has no restriction.
-- The only network access is the update check in `src/update.rs`. It never sends
-  user data and installs only an exe signed with the author's key.
+- Only two files use the network, through `platform::http`, and only to download
+  from GitHub. Neither sends user data.
+  - `src/update.rs` installs only an exe signed with the author's key.
+  - `src/ocr/files.rs` runs only when the user asks for the download, and keeps
+    only files whose SHA-256 is the one written in the app.
 
 ## Testing and checks
 

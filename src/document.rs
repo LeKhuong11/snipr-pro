@@ -3,8 +3,12 @@
 use std::rc::Rc;
 
 use crate::annotation::{Annotation, Shape};
+use crate::config::behavior::READ_TEXTS_LIMIT;
+use crate::config::layout::background::PADDING;
 use crate::geometry::{Point, Rect};
 use crate::image::Image;
+use crate::ocr::Language;
+use crate::ocr::reading::Reading;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Background {
@@ -14,10 +18,8 @@ pub struct Background {
 }
 
 impl Background {
-    pub const PADDING: [i32; 3] = [16, 28, 44];
-
     pub fn inset(self) -> i32 {
-        Self::PADDING[self.padding]
+        PADDING[self.padding]
     }
 }
 
@@ -41,6 +43,23 @@ pub struct Edits {
     pub background: Option<Background>,
 }
 
+/// All that decides which text can be read.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextSource {
+    redactions: Vec<Annotation>,
+    /// The part of the image that is read.
+    pub area: Rect,
+}
+
+/// What was read, so that it does not have to be read again.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReadText {
+    pub reading: Reading,
+    pub languages: Vec<Language>,
+    /// With the changes that the user made to it.
+    pub text: String,
+}
+
 pub struct Document {
     pub image: Rc<Image>,
     /// When the image was taken, for the user to recognize it.
@@ -50,6 +69,8 @@ pub struct Document {
     redo: Vec<Edits>,
     /// The edits that were last copied or saved; at first none at all.
     exported: Edits,
+    /// Oldest first.
+    read_texts: Vec<(TextSource, ReadText)>,
 }
 
 impl Document {
@@ -66,6 +87,7 @@ impl Document {
             time,
             undo: Vec::new(),
             redo: Vec::new(),
+            read_texts: Vec::new(),
         }
     }
 
@@ -97,6 +119,37 @@ impl Document {
 
     pub fn crop(&self) -> Rect {
         self.edits.crop
+    }
+
+    /// `chosen` is the part to read; `None` for all that is left of the image.
+    pub fn text_source(&self, chosen: Option<Rect>) -> TextSource {
+        let redactions = self.annotations().iter().filter(|a| a.is_redaction());
+        TextSource {
+            redactions: redactions.cloned().collect(),
+            area: chosen.unwrap_or(self.crop()),
+        }
+    }
+
+    /// What was read before from exactly the same source.
+    pub fn read_text(&self, source: &TextSource) -> Option<&ReadText> {
+        let mut texts = self.read_texts.iter();
+        texts.find(|(of, _)| of == source).map(|(_, text)| text)
+    }
+
+    pub fn keep_read_text(&mut self, source: TextSource, text: ReadText) {
+        self.read_texts.retain(|(of, _)| *of != source);
+        if self.read_texts.len() == READ_TEXTS_LIMIT {
+            self.read_texts.remove(0);
+        }
+        self.read_texts.push((source, text));
+    }
+
+    /// Keeps what the user changed in a text that was read.
+    pub fn change_read_text(&mut self, source: &TextSource, text: String) {
+        let mut texts = self.read_texts.iter_mut();
+        if let Some((_, read)) = texts.find(|(of, _)| of == source) {
+            read.text = text;
+        }
     }
 
     /// Applies one undoable change. A change that does nothing is not recorded.
@@ -174,6 +227,29 @@ mod tests {
             color: 0xFF0000,
             width: 4,
         }
+    }
+
+    #[test]
+    fn only_the_last_read_texts_are_kept() {
+        let mut d = document();
+        let source = |d: &Document, i: usize| {
+            let right = 10 + i as i32;
+            d.text_source(Some(Rect::new(0, 0, right, 10)))
+        };
+        let read = |text: &str| ReadText {
+            reading: Reading::default(),
+            languages: vec![Language::English],
+            text: text.into(),
+        };
+        for i in 0..=READ_TEXTS_LIMIT {
+            d.keep_read_text(source(&d, i), read("old"));
+        }
+        let last = source(&d, READ_TEXTS_LIMIT);
+        d.keep_read_text(last.clone(), read("new"));
+        assert_eq!(d.read_text(&source(&d, 0)), None);
+        assert_eq!(d.read_text(&source(&d, 1)), Some(&read("old")));
+        assert_eq!(d.read_text(&last), Some(&read("new")));
+        assert_eq!(d.read_texts.len(), READ_TEXTS_LIMIT);
     }
 
     #[test]

@@ -31,6 +31,8 @@ App chạy nền, icon nằm cạnh đồng hồ. Muốn gỡ thì vào **Settin
 
 ## ✨ Tính năng
 
+Lấy chữ tiếng Việt, Anh và Nhật. Chọn **Lấy chữ** khi chụp hoặc trong trình sửa ảnh. Bộ đọc dùng Tesseract và Leptonica. Xem [giấy phép](ocr/LICENSES.txt).
+
 <img src="docs/images/popup.png" align="right" width="320" alt="Popup sau khi chụp">
 
 - 📸 Chụp vùng, cửa sổ hoặc cả màn hình
@@ -68,7 +70,7 @@ Sửa xong chỉ cần chuyển sang app khác và dán, ảnh đã được cop
 ## 🔐 Quyền riêng tư
 
 - **Không gửi ảnh của bạn đi đâu.** Không cần tài khoản, không quảng cáo, không theo dõi cách bạn dùng app.
-- **Chỉ dùng mạng để cập nhật.** App chỉ kết nối GitHub khi bạn bật **Báo khi có bản mới** (mặc định tắt) hoặc khi bạn chọn cập nhật. Như mọi lần tải file, GitHub sẽ thấy địa chỉ IP của bạn.
+- App kết nối GitHub khi kiểm tra hoặc cài bản cập nhật, hoặc khi bạn chọn tải bộ đọc chữ và ngôn ngữ. GitHub thấy địa chỉ IP của bạn. Ảnh được đọc ngay trên máy. Gỡ bản MSI sẽ xóa bộ đọc. Nếu dùng file exe rời, bạn có thể tự xóa `%LOCALAPPDATA%\snipr-pro\ocr`.
 - **Không ghi lại phím bạn gõ.** Windows giữ riêng `Win+Shift+S`, nên app phải nhận tín hiệu bàn phím từ Windows thì mới dùng được phím tắt này. App chỉ so xem có đúng phím tắt đó không, không lưu và không gửi phím nào. Bạn có thể xem [mã nguồn](src/platform/hotkey.rs).
 - **Ảnh chụp nằm trong clipboard.** Nếu bạn bật lịch sử clipboard của Windows (`Win+V`), ảnh gốc vẫn còn ở đó, kể cả khi bạn đã che thông tin trong ảnh sửa. App yêu cầu Windows không đồng bộ ảnh gốc sang máy khác. Ảnh đã sửa có thể được đồng bộ nếu bạn đã bật việc này trong Windows.
 - **Lưu rất ít trên ổ đĩa.** Ảnh gần đây chỉ nằm trong bộ nhớ và mất khi thoát app. Ảnh kéo từ popup sang app khác được ghi vào thư mục tạm, app tự xóa khi thoát và khi mở lại. Cài đặt nằm ở `%APPDATA%\snipr-pro` và vẫn còn sau khi gỡ app.
