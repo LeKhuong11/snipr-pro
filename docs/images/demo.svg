@@ -1,45 +1,47 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 960 540" font-family="'Segoe UI',system-ui,-apple-system,Roboto,'Helvetica Neue',Arial,sans-serif">
-<title>Snipr Pro: capture an area, hide phone numbers, mark a problem, then paste the image into a chat</title>
-<!-- An illustration of the app with made-up data. One loop is 14 seconds. Without animation it shows the finished edit. -->
+<title>Snipr Pro: capture an area, hide phone numbers, mark a problem, read the order number with OCR, then paste the image into a chat</title>
+<!-- An illustration of the app with made-up data. One loop is 18 seconds. Without animation it shows the finished edit. -->
 <style>
 .o{opacity:0}
-@keyframes keys1{0%{opacity:0}5%{opacity:0}6.42857%{opacity:1}12.1429%{opacity:1}13.5714%{opacity:0}100%{opacity:0}}
-.keys1{animation:keys1 14s linear infinite}
-@keyframes dim{0%{opacity:0}12.1429%{opacity:0}13%{opacity:1}27.8571%{opacity:1}28.7143%{opacity:0}100%{opacity:0}}
-.dim{animation:dim 14s linear infinite}
-@keyframes size{0%{opacity:0}25%{opacity:0}25.8571%{opacity:1}27.8571%{opacity:1}28.7143%{opacity:0}100%{opacity:0}}
-.size{animation:size 14s linear infinite}
-@keyframes grow{0%{transform:scale(0)}16.4286%{transform:scale(0)}25%{transform:scale(1)}100%{transform:scale(1)}}
+@keyframes keys1{0.0000%{opacity:0}3.8889%{opacity:0}5.0000%{opacity:1}9.4445%{opacity:1}10.5555%{opacity:0}100.0000%{opacity:0}}
+.keys1{animation:keys1 18s linear infinite}
+@keyframes dim{0.0000%{opacity:0}9.4445%{opacity:0}10.1111%{opacity:1}21.6666%{opacity:1}22.3333%{opacity:0}100.0000%{opacity:0}}
+.dim{animation:dim 18s linear infinite}
+@keyframes size{0.0000%{opacity:0}19.4444%{opacity:0}20.1111%{opacity:1}21.6666%{opacity:1}22.3333%{opacity:0}100.0000%{opacity:0}}
+.size{animation:size 18s linear infinite}
+@keyframes grow{0.0000%{transform:scale(0)}12.7778%{transform:scale(0)}19.4444%{transform:scale(1)}100.0000%{transform:scale(1)}}
 .grow{animation:grow 14s ease-in-out infinite}
-@keyframes right{0%{transform:translateX(-776px)}16.4286%{transform:translateX(-776px)}25%{transform:none}100%{transform:none}}
+@keyframes right{0.0000%{transform:translateX(-776px)}12.7778%{transform:translateX(-776px)}19.4444%{transform:none}100.0000%{transform:none}}
 .right{animation:right 14s ease-in-out infinite}
-@keyframes down{0%{transform:translateY(-220px)}16.4286%{transform:translateY(-220px)}25%{transform:none}100%{transform:none}}
+@keyframes down{0.0000%{transform:translateY(-220px)}12.7778%{transform:translateY(-220px)}19.4444%{transform:none}100.0000%{transform:none}}
 .down{animation:down 14s ease-in-out infinite}
-@keyframes popup{0%{opacity:0}28.5714%{opacity:0}29.4286%{opacity:1}37.1429%{opacity:1}38%{opacity:0}100%{opacity:0}}
-.popup{animation:popup 14s linear infinite}
-@keyframes editor{0%{opacity:0}37.8571%{opacity:0}39.2857%{opacity:1}72.1429%{opacity:1}73.5714%{opacity:0}100%{opacity:0}}
-.editor{animation:editor 14s linear infinite}
-@keyframes chat{0%{opacity:0}73.5714%{opacity:0}75%{opacity:1}96.4286%{opacity:1}97.8571%{opacity:0}100%{opacity:0}}
-.chat{animation:chat 14s linear infinite}
-@keyframes mosaic{0%{transform:scale(0)}42.8571%{transform:scale(0)}47.8571%{transform:scale(1)}98.5714%{transform:scale(1)}99.2857%{transform:scale(0)}100%{transform:scale(0)}}
+@keyframes popup{0.0000%{opacity:0}22.2222%{opacity:0}22.8889%{opacity:1}28.8889%{opacity:1}29.5556%{opacity:0}100.0000%{opacity:0}}
+.popup{animation:popup 18s linear infinite}
+@keyframes editor{0.0000%{opacity:0}29.4444%{opacity:0}30.5555%{opacity:1}78.3334%{opacity:1}79.4444%{opacity:0}100.0000%{opacity:0}}
+.editor{animation:editor 18s linear infinite}
+@keyframes chat{0.0000%{opacity:0}79.4444%{opacity:0}80.5556%{opacity:1}97.2222%{opacity:1}98.3333%{opacity:0}100.0000%{opacity:0}}
+.chat{animation:chat 18s linear infinite}
+@keyframes mosaic{0.0000%{transform:scale(0)}33.3333%{transform:scale(0)}37.2222%{transform:scale(1)}98.8889%{transform:scale(1)}99.4444%{transform:scale(0)}100.0000%{transform:scale(0)}}
 .mosaic{animation:mosaic 14s ease-in-out infinite}
-@keyframes box{0%{transform:scale(0)}51.4286%{transform:scale(0)}55.7143%{transform:scale(1)}98.5714%{transform:scale(1)}99.2857%{transform:scale(0)}100%{transform:scale(0)}}
+@keyframes box{0.0000%{transform:scale(0)}40.0000%{transform:scale(0)}43.3333%{transform:scale(1)}98.8889%{transform:scale(1)}99.4444%{transform:scale(0)}100.0000%{transform:scale(0)}}
 .box{animation:box 14s ease-in-out infinite}
-@keyframes arrow{0%{transform:scale(0)}58.5714%{transform:scale(0)}61.4286%{transform:scale(1)}98.5714%{transform:scale(1)}99.2857%{transform:scale(0)}100%{transform:scale(0)}}
+@keyframes arrow{0.0000%{transform:scale(0)}45.5555%{transform:scale(0)}47.7778%{transform:scale(1)}98.8889%{transform:scale(1)}99.4444%{transform:scale(0)}100.0000%{transform:scale(0)}}
 .arrow{animation:arrow 14s ease-in-out infinite}
-@keyframes label{0%{opacity:0}63.5714%{opacity:0}65%{opacity:1}98.5714%{opacity:1}99.2857%{opacity:0}100%{opacity:0}}
-.label{animation:label 14s linear infinite}
-@keyframes frame{0%{opacity:0}67.8571%{opacity:0}69.2857%{opacity:1}98.5714%{opacity:1}99.2857%{opacity:0}100%{opacity:0}}
-.frame{animation:frame 14s linear infinite}
-@keyframes keys2{0%{opacity:0}77.8571%{opacity:0}79.2857%{opacity:1}85%{opacity:1}86.4286%{opacity:0}100%{opacity:0}}
-.keys2{animation:keys2 14s linear infinite}
-@keyframes sent{0%{opacity:0}83.5714%{opacity:0}85%{opacity:1}98.5714%{opacity:1}99.2857%{opacity:0}100%{opacity:0}}
-.sent{animation:sent 14s linear infinite}
-@keyframes tool{0%{transform:translateX(0px)}41.3571%{transform:translateX(0px)}41.4286%{transform:translateX(252px)}49.9286%{transform:translateX(252px)}50%{transform:translateX(144px)}57.0714%{transform:translateX(144px)}57.1429%{transform:translateX(36px)}62.7857%{transform:translateX(36px)}62.8571%{transform:translateX(288px)}66.3571%{transform:translateX(288px)}66.4286%{transform:translateX(0px)}100%{transform:translateX(0px)}}
-.tool{animation:tool 14s linear infinite}
-@keyframes cursor{0%{opacity:1;transform:translate(600px,460px)}12.1429%{opacity:1;transform:translate(600px,460px)}16.0714%{opacity:1;transform:translate(152px,168px)}16.4286%{opacity:1;transform:translate(152px,168px)}25%{opacity:1;transform:translate(928px,388px)}28.5714%{opacity:1;transform:translate(928px,388px)}34.2857%{opacity:1;transform:translate(700px,452px)}37.8571%{opacity:1;transform:translate(700px,452px)}40.7143%{opacity:1;transform:translate(370px,96px)}41.4286%{opacity:1;transform:translate(370px,96px)}42.8571%{opacity:1;transform:translate(352px,205px)}47.8571%{opacity:1;transform:translate(451px,370px)}49.6429%{opacity:1;transform:translate(262px,96px)}50.3571%{opacity:1;transform:translate(262px,96px)}51.4286%{opacity:1;transform:translate(601px,234px)}55.7143%{opacity:1;transform:translate(707px,257px)}57.1429%{opacity:1;transform:translate(154px,96px)}57.5%{opacity:1;transform:translate(154px,96px)}58.5714%{opacity:1;transform:translate(752px,319px)}61.4286%{opacity:1;transform:translate(714px,261px)}63.2143%{opacity:1;transform:translate(707px,337px)}65%{opacity:1;transform:translate(707px,337px)}67.5%{opacity:1;transform:translate(726px,452px)}70%{opacity:1;transform:translate(726px,452px)}75.7143%{opacity:1;transform:translate(600px,500px)}100%{opacity:1;transform:translate(600px,460px)}}
+@keyframes label{0.0000%{opacity:0}49.4444%{opacity:0}50.5556%{opacity:1}98.8889%{opacity:1}99.4444%{opacity:0}100.0000%{opacity:0}}
+.label{animation:label 18s linear infinite}
+@keyframes frame{0.0000%{opacity:0}75.0000%{opacity:0}76.1111%{opacity:1}98.8889%{opacity:1}99.4444%{opacity:0}100.0000%{opacity:0}}
+.frame{animation:frame 18s linear infinite}
+@keyframes keys2{0.0000%{opacity:0}82.7777%{opacity:0}83.8889%{opacity:1}88.3333%{opacity:1}89.4445%{opacity:0}100.0000%{opacity:0}}
+.keys2{animation:keys2 18s linear infinite}
+@keyframes sent{0.0000%{opacity:0}87.2222%{opacity:0}88.3333%{opacity:1}98.8889%{opacity:1}99.4444%{opacity:0}100.0000%{opacity:0}}
+.sent{animation:sent 18s linear infinite}
+@keyframes tool{0.0000%{transform:translateX(0px)}32.1666%{transform:translateX(0px)}32.2222%{transform:translateX(252px)}38.8334%{transform:translateX(252px)}38.8889%{transform:translateX(144px)}44.3889%{transform:translateX(144px)}44.4445%{transform:translateX(36px)}48.8333%{transform:translateX(36px)}48.8889%{transform:translateX(288px)}51.6111%{transform:translateX(288px)}51.6667%{transform:translateX(0px)}100.0000%{transform:translateX(0px)}}
+.tool{animation:tool 18s linear infinite}
+@keyframes cursor{0.0000%{opacity:1;transform:translate(600px,460px)}9.4445%{opacity:1;transform:translate(600px,460px)}12.5000%{opacity:1;transform:translate(152px,168px)}12.7778%{opacity:1;transform:translate(152px,168px)}19.4444%{opacity:1;transform:translate(928px,388px)}22.2222%{opacity:1;transform:translate(928px,388px)}26.6667%{opacity:1;transform:translate(700px,452px)}29.4444%{opacity:1;transform:translate(700px,452px)}31.6667%{opacity:1;transform:translate(370px,96px)}32.2222%{opacity:1;transform:translate(370px,96px)}33.3333%{opacity:1;transform:translate(352px,205px)}37.2222%{opacity:1;transform:translate(451px,370px)}38.6111%{opacity:1;transform:translate(262px,96px)}39.1666%{opacity:1;transform:translate(262px,96px)}40.0000%{opacity:1;transform:translate(601px,234px)}43.3333%{opacity:1;transform:translate(707px,257px)}44.4445%{opacity:1;transform:translate(154px,96px)}44.7222%{opacity:1;transform:translate(154px,96px)}45.5555%{opacity:1;transform:translate(752px,319px)}47.7778%{opacity:1;transform:translate(714px,261px)}49.1667%{opacity:1;transform:translate(707px,337px)}ª%{opacity:1;transform:translate(825px,96px)}53%{opacity:1;transform:translate(143px,239px)}55%{opacity:1;transform:translate(205px,262px)}72%{opacity:1;transform:translate(205px,262px)}74.7222%{opacity:1;transform:translate(726px,452px)}76.6667%{opacity:1;transform:translate(726px,452px)}81.1111%{opacity:1;transform:translate(600px,500px)}100.0000%{opacity:1;transform:translate(600px,460px)}}
 .cursor{animation:cursor 14s ease-in-out infinite}
 @media (prefers-reduced-motion:reduce){*{animation:none!important}}
+@keyframes readOrder{0%,52%,74%,100%{opacity:0}54%,72%{opacity:1}}
+.readOrder{opacity:0;animation:readOrder 18s linear infinite}
 </style>
 <defs>
 <clipPath id="screen"><rect width="960" height="540" rx="12"/></clipPath>
@@ -58,8 +60,8 @@
 <g class="dim o">
 <g opacity=".45"><path d="M0 0H960V168H0zM0 168H152V540H0z"/><g class="right"><rect x="928" y="168" width="960" height="540"/></g><g class="down"><rect y="388" width="960" height="540"/></g></g>
 <g transform="translate(152,168)"><rect class="grow" width="776" height="220" fill="none" stroke="#5b8ff5" stroke-width="2" vector-effect="non-scaling-stroke"/></g>
-<rect x="334" y="12" width="292" height="44" rx="10" fill="#111827" fill-opacity=".93" stroke="#64748b"/><rect x="340" y="17" width="76" height="34" rx="6" fill="#254575" stroke="#5b8ff5"/>
-<text x="378" y="39" fill="#fff" font-size="12" text-anchor="middle">Chụp</text><text x="462" y="39" fill="#fff" font-size="12" text-anchor="middle">Chụp cuộn</text><text x="544" y="39" fill="#fff" font-size="12" text-anchor="middle">Lấy màu</text><path d="M598 29l10 10M608 29l-10 10" stroke="#fff" stroke-width="1.5"/>
+<rect x="294" y="12" width="372" height="44" rx="10" fill="#111827" fill-opacity=".93" stroke="#64748b"/><rect x="300" y="17" width="76" height="34" rx="6" fill="#254575" stroke="#5b8ff5"/>
+<text x="338" y="39" fill="#fff" font-size="12" text-anchor="middle">Chụp</text><text x="422" y="39" fill="#fff" font-size="12" text-anchor="middle">Chụp cuộn</text><text x="504" y="39" fill="#fff" font-size="12" text-anchor="middle">Lấy chữ</text><text x="584" y="39" fill="#fff" font-size="12" text-anchor="middle">Lấy màu</text><path d="M638 29l10 10M648 29l-10 10" stroke="#fff" stroke-width="1.5"/>
 </g>
 <g class="size o"><rect x="152" y="142" width="76" height="20" rx="4" fill="#111827"/><text x="190" y="156" fill="#fff" font-size="11" text-anchor="middle">776 × 220</text></g>
 
@@ -73,11 +75,22 @@
 <g transform="translate(102,50) scale(0.4375)"><rect width="32" height="32" rx="7" fill="#2f6fed"/><path d="M8.5 14V8.5H14M18 8.5h5.5V14M23.5 18v5.5H18M14 23.5H8.5V18" fill="none" stroke="#fff" stroke-width="3"/></g><text x="124" y="61.5" fill="#eceef1" font-size="12" >Snipr Pro</text><path d="M760 57h10M798 52h10v10h-10zM836 52l10 10M846 52l-10 10" stroke="#9aa1ac" fill="none"/>
 <g class="tool"><rect x="101" y="79" width="34" height="34" rx="6" fill="#5b8ff5"/></g><g fill="none" stroke="#eceef1" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(108,86)"><path d="M5 3l10 6-4.5 1.5L9 15z"/></g><g transform="translate(144,86)"><path d="M4 16L16 4M9 4h7v7"/></g><g transform="translate(180,86)"><path d="M4 16L16 4"/></g><g transform="translate(216,86)"><path d="M3 17l1-4L14 3l3 3L7 16z"/></g><g transform="translate(252,86)"><rect x="3" y="5" width="14" height="10" rx="1.5"/></g><g transform="translate(288,86)"><ellipse cx="10" cy="10" rx="7" ry="5"/></g><g transform="translate(324,86)"><path d="M6 13l7-9 3 2.5-7 9H6zM3 17h14"/></g><g transform="translate(360,86)"><path d="M3 3h6v6H3zM11 11h6v6h-6z" fill="#eceef1"/><path d="M11 3h6v6h-6zM3 11h6v6H3z"/></g><g transform="translate(396,86)"><path d="M4 5h12M10 5v11"/></g><g transform="translate(432,86)"><circle cx="10" cy="10" r="7"/><path d="M9 7.5l1.5-1v7"/></g><g transform="translate(468,86)"><path d="M6 2v12h12M2 6h12v12"/></g></g>
 <circle cx="530" cy="96" r="12" fill="none" stroke="#5b8ff5" stroke-width="2"/><circle cx="530" cy="96" r="8.5" fill="#e53935"/><circle cx="556" cy="96" r="8.5" fill="#fb8c00"/><circle cx="582" cy="96" r="8.5" fill="#fdd835"/><circle cx="608" cy="96" r="8.5" fill="#43a047"/><circle cx="634" cy="96" r="8.5" fill="#1e88e5"/><circle cx="660" cy="96" r="8.5" fill="#212121"/><circle cx="686" cy="96" r="8.5" fill="#fff"/>
+<text x="810" y="101" fill="#eceef1" font-size="13">Lấy chữ</text>
 <rect class="frame" x="115" y="159" width="730" height="230" rx="12" fill="url(#soft)"/>
 <g transform="translate(131,175) scale(0.9)"><use href="#table" xlink:href="#table"/><g transform="translate(246,33)"><g class="mosaic"><rect width="110" height="184" fill="url(#blocks)"/></g></g>
 <g transform="translate(522,65)"><g class="box"><rect width="118" height="26" fill="none" stroke="#e53935" stroke-width="3"/></g></g>
 <g transform="translate(690,160)"><g class="arrow"><path d="M0 0L-36 -55" stroke="#e53935" stroke-width="3.5"/><path d="M-42 -64L-43 -48L-29 -57Z" fill="#e53935"/></g></g>
 <g class="label"><text x="628" y="182" fill="#e53935" stroke="#fff" stroke-width="4" paint-order="stroke" stroke-linejoin="round" font-size="17" font-weight="700">Please check</text></g></g>
+<g class="readOrder">
+  <rect x="141" y="239" width="65" height="24" rx="3" fill="#5b8ff5" fill-opacity=".22" stroke="#5b8ff5"/>
+  <rect x="625" y="117" width="244" height="312" fill="#24272d" stroke="#3a3e46"/>
+  <text x="643" y="150" fill="#eceef1" font-size="17" font-weight="600">Lấy chữ</text>
+  <text x="643" y="179" fill="#b9c3d1" font-size="12">Đang đọc: Tiếng Việt, English</text>
+  <rect x="643" y="193" width="208" height="116" rx="5" fill="#1b1d21" stroke="#566271"/>
+  <text x="655" y="218" fill="#eceef1" font-size="15">#1002</text>
+  <rect x="643" y="323" width="92" height="29" rx="5" fill="#254575" stroke="#5b8ff5"/>
+  <text x="689" y="342" text-anchor="middle" fill="#fff" font-size="13">Copy chữ</text>
+</g>
 <text x="104" y="458" fill="#9aa1ac" font-size="12" >776 × 220</text><rect x="690" y="441" width="64" height="26" rx="5" fill="#24272d" stroke="#3a3e46"/><text x="722.0" y="458.5" fill="#eceef1" font-size="12" text-anchor="middle">Khung</text><g class="frame"><rect x="690" y="441" width="64" height="26" rx="5" fill="#2a3a5c" stroke="#5b8ff5"/><text x="722.0" y="458.5" fill="#5b8ff5" font-size="12" text-anchor="middle">Khung</text></g><rect x="760" y="441" width="50" height="26" rx="5" fill="#24272d" stroke="#3a3e46"/><text x="785.0" y="458.5" fill="#eceef1" font-size="12" text-anchor="middle">Ghim</text><rect x="816" y="441" width="44" height="26" rx="5" fill="#24272d" stroke="#3a3e46"/><text x="838.0" y="458.5" fill="#eceef1" font-size="12" text-anchor="middle">Lưu</text></g>
 
 <g class="chat o"><rect x="220" y="48" width="520" height="432" rx="8" fill="#fff" stroke="#d9dce1"/><path d="M220 92V56a8 8 0 0 1 8-8H732a8 8 0 0 1 8 8V92z" fill="#1f2937"/>
